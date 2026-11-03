@@ -1,0 +1,30 @@
+# Dependencias (se reinstalan con npm install)
+node_modules/
+
+# Secretos y configuración local
+.env
+.env.*
+!.env.example
+
+# Registros
+*.log
+npm-debug.log*
+
+# Salidas de herramientas (typecheck, cobertura)
+*.tsbuildinfo
+coverage/
+.nyc_output/
+dist/
+build/
+
+# Ajustes personales de Claude Code (el CLAUDE.md sí se versiona)
+.claude/settings.local.json
+.claude/worktrees/
+
+# Editores y sistema operativo
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini

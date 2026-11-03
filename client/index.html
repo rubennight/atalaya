@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ATALAYA</title>
+  <meta name="theme-color" content="#D4140B">
+  <!-- El CSP prohíbe scripts en línea: este archivo mínimo fija el tema antes de pintar para evitar el destello. -->
+  <script src="/src/theme-boot.ts"></script>
+  <link rel="stylesheet" href="/vendor/fonts/archivo/700.css">
+  <link rel="stylesheet" href="/vendor/fonts/ibm-plex-mono/400.css">
+  <link rel="stylesheet" href="/vendor/fonts/ibm-plex-mono/400-italic.css">
+  <link rel="stylesheet" href="/vendor/fonts/ibm-plex-mono/600.css">
+  <link rel="stylesheet" href="/vendor/fonts/ibm-plex-sans-condensed/600.css">
+  <link rel="stylesheet" href="/vendor/fonts/ibm-plex-sans-condensed/700.css">
+  <link rel="stylesheet" href="/vendor/fonts/ibm-plex-serif/400.css">
+  <link rel="stylesheet" href="/vendor/fonts/ibm-plex-serif/600.css">
+  <link rel="stylesheet" href="/vendor/fonts/noto-serif-sc/400.css">
+  <link rel="stylesheet" href="/vendor/fonts/noto-serif-sc/700.css">
+  <link rel="stylesheet" href="/vendor/fonts/noto-serif-sc/900.css">
+  <link rel="stylesheet" href="/vendor/xterm/xterm.css">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23D4140B'/%3E%3Ctext x='16' y='25' font-size='22' text-anchor='middle' fill='white' font-family='serif'%3E智%3C/text%3E%3C/svg%3E">
+</head>
+<body>
+  <header class="nav" id="nav">
+    <a class="logo" href="/" aria-label="ATALAYA, inicio">ATALAYA<span class="hz" lang="zh">瞭望台</span></a>
+    <span class="sp"></span>
+    <button type="button" id="navLog" title="Conversación completa (tecla L) · 完整对话（按 L 键）">REGISTRO <span lang="zh">日志</span></button>
+    <button type="button" id="navMenu" aria-pressed="true" title="Mostrar u ocultar el panel de acciones (tecla P) · 显示或隐藏操作面板（按 P 键）">ACCIONES · SÍ</button>
+    <button type="button" id="navSubs" aria-pressed="true" hidden title="Mostrar u ocultar la columna de subagentes · 显示或隐藏子智能体栏">SUBAGENTES · SÍ</button>
+    <button type="button" id="navZh" aria-pressed="true" title="Mostrar u ocultar las anotaciones en chino · 显示或隐藏中文注释">CHINO · SÍ</button>
+    <button type="button" id="navTheme" title="Cambiar tema · 切换主题"><span class="theme-label">TEMA <span lang="zh">主题</span> ·</span> <span id="themeName">AUTO</span></button>
+  </header>
+
+  <main>
+    <!-- Cabecera de la página: el agente seleccionado, con su nombre en hanzi donde otras interfaces pondrían un retrato. -->
+    <section class="hero" aria-label="Agente seleccionado">
+      <h1 id="heroName">ATALAYA</h1>
+      <p class="sub" id="sceneTag">sin señal · 无信号</p>
+      <p class="zh hz" id="heroZh" lang="zh" data-len="2">瞭望</p>
+    </section>
+    <div class="rule"></div>
+    <div class="stats"><span id="status"></span><span id="statusSub"></span></div>
+
+    <!-- Qué hay en el proyecto actual: las sesiones que corren ahora y los subagentes que tiene definidos. -->
+    <section class="district" id="district" hidden aria-label="Agentes de este proyecto">
+      <div class="d-col">
+        <h2 class="sec" id="dAgentsTitle"></h2>
+        <p class="lead">Sesiones de Claude Code abiertas ahora mismo en este proyecto. Elige una para ver su conversación.<span class="z" lang="zh">此项目中当前打开的 Claude Code 会话。选择一个查看它的对话。</span></p>
+        <ol class="drows" id="dAgents"></ol>
+      </div>
+      <!-- Columna de la derecha: se puede ocultar (botón SUBAGENTES de la barra). `d-in` mantiene su ancho mientras se pliega. -->
+      <div class="d-col subs" id="dSubsCol">
+        <div class="d-in">
+          <h2 class="sec" id="dSubsTitle"></h2>
+          <p class="lead">Subagentes: especialistas definidos en archivos <code>.claude/agents</code> a los que Claude recurre para tareas concretas. Elige uno para ver qué hace.<span class="z" lang="zh">子智能体：在 <code>.claude/agents</code> 文件中定义的专家，Claude 会在具体任务中调用它们。选择一个查看它的作用。</span></p>
+          <ol class="drows" id="dSubs"></ol>
+        </div>
+      </div>
+    </section>
+
+    <div class="work">
+      <div class="col">
+        <!-- Ficha del roster: solo en ROSTER/FORJA, encima del diálogo y junto a la lista de comandos. -->
+        <section id="sheet" class="sheet" hidden aria-live="polite"></section>
+
+        <section id="dialogue" class="panel" data-kind="none" aria-label="Diálogo con el agente">
+          <div class="panel-h"><h2 class="sec who"></h2><span class="more" hidden>▼ SIGUE <span lang="zh">继续</span></span></div>
+          <input id="say" type="text" autocomplete="off" spellcheck="false" hidden aria-label="Campo de texto">
+          <div class="said" role="log"></div>
+          <div id="backlog" hidden></div>
+        </section>
+
+        <!-- Escribirle al agente: debajo de la conversación, en su misma columna (así no queda hueco entre ambos). -->
+        <div class="search-form" id="chatForm" role="group" aria-label="Escribirle al agente · 向智能体发送消息" hidden>
+          <div class="slash" id="slash" role="listbox" aria-label="Comandos disponibles · 可用命令" hidden></div>
+          <div class="lab">
+            <label for="chat" id="chatLabel">ESCRÍBELE AL AGENTE · 向智能体发送消息</label>
+            <span class="kh">Enter envía · Shift+Enter nueva línea · / comandos · pega o arrastra archivos<span lang="zh"> · 回车发送 · Shift+回车换行 · / 命令 · 粘贴或拖入文件</span></span>
+          </div>
+          <div class="bar">
+            <button type="button" class="att" id="chatAttach" aria-label="Adjuntar imágenes o archivos" title="Adjuntar imágenes o archivos de tu PC (también puedes arrastrarlos o pegar una captura) · 添加电脑中的图片或文件（也可拖入或粘贴截图）"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square"><path d="M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8"/></svg></button>
+            <input type="file" id="chatFile" multiple hidden>
+            <textarea id="chat" rows="1" autocomplete="off" spellcheck="false" placeholder="mensaje · 消息" role="combobox" aria-controls="slash" aria-expanded="false" aria-autocomplete="list"></textarea>
+            <button type="button" class="go" id="chatGo" aria-label="Enviar"><svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M4 12h15M13 6l6 6-6 6"/></svg></button>
+          </div>
+        </div>
+      </div>
+
+      <aside class="side" id="menuPanel" aria-label="Comandos">
+        <div class="side-in">
+          <h2 class="sec" id="menuTitle">ACCIONES <span lang="zh">指令</span></h2>
+          <p class="lead" id="menuLead"></p>
+          <ol id="menu"></ol>
+          <p id="hint" class="hint"></p>
+        </div>
+      </aside>
+    </div>
+
+    <datalist id="paths"></datalist>
+    <!-- IMPORTAR (en AGENTES): elige el .md de un agente ya preparado para abrir el formulario con él cargado. -->
+    <input type="file" id="forgeFile" accept=".md,.markdown,.txt,text/markdown,text/plain" hidden>
+  </main>
+
+  <footer class="foot">
+    <p>ATALAYA · consola local para sesiones de Claude Code.<span class="z" lang="zh">本地控制台，用于管理 Claude Code 会话。</span></p>
+    <p class="keys">↑↓ elegir · Enter aceptar · Esc volver · 1–9 atajo · A siguiente agente · / escribir · L registro · P panel de acciones<span class="z" lang="zh">↑↓ 选择 · 回车确认 · Esc 返回 · 1–9 快捷键 · A 下一个智能体 · / 输入 · L 日志 · P 操作面板</span></p>
+  </footer>
+
+  <button id="toast" type="button" hidden></button>
+
+  <script src="/vendor/xterm/xterm.js"></script>
+  <script src="/vendor/xterm/addon-fit.js"></script>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
