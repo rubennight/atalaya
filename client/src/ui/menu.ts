@@ -17,6 +17,8 @@ export interface MenuItem {
   alert?: boolean;
   /** Se llama al poner el cursor sobre la fila (vista previa). */
   onFocus?: () => void;
+  /** El panel flotante de ACCIONES sigue abierto tras ejecutarla (VOLVER, MÁS, interruptores…). */
+  keep?: boolean;
   run: () => void;
 }
 
@@ -24,6 +26,8 @@ export interface MenuHooks {
   onMove(): void;
   onOk(): void;
   onHover(item: MenuItem | undefined): void;
+  /** Tras ejecutar una fila: decide si el panel flotante se cierra. */
+  onDone?(item: MenuItem): void;
 }
 
 /** Filas máximas: coinciden con las teclas 1–9. */
@@ -114,6 +118,8 @@ export class Menu {
     if (!this.items.length) return;
     this.index = (this.index + delta + this.items.length) % this.items.length;
     this.paint();
+    // Si el foco está en una fila, se mueve con el cursor: si no, Enter activaría la fila enfocada y no la marcada.
+    if (this.rows.some((r) => r.btn === document.activeElement)) this.rows[this.index].btn.focus();
     this.hooks.onMove();
     this.hooks.onHover(this.items[this.index]);
   }
@@ -125,6 +131,7 @@ export class Menu {
     this.paint();
     this.hooks.onOk();
     item.run();
+    this.hooks.onDone?.(item);
   }
 
   private hover(i: number): void {

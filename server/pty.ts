@@ -146,7 +146,7 @@ export class PtyManager {
       throw new PtyError(500, `no pude abrir Claude Code: ${errMsg(err)}`);
     }
     const id = `t${randomBytes(4).toString('hex')}`;
-    const info: PtyInfo = { id, pid: proc.pid, cwd: req.cwd, account: account?.id ?? 'default', startedAt: this.now() };
+    const info: PtyInfo = { id, pid: proc.pid, cwd: req.cwd, account: account?.id ?? 'default', startedAt: this.now(), cols, rows };
     if (req.resume) info.resumed = req.resume;
     if (req.agent) info.agentName = req.agent;
     const term: Terminal = { info, proc, buffer: '', clients: new Set(), lastDataAt: this.now(), inputReady: false, sending: Promise.resolve() };
@@ -242,10 +242,19 @@ export class PtyManager {
   resize(id: string, cols: number, rows: number): void {
     const t = this.get(id);
     if (t.info.exitedAt !== undefined) return;
+    const c = clamp(cols, 20, 400, 120);
+    const r = clamp(rows, 5, 200, 32);
     try {
-      t.proc.resize(clamp(cols, 20, 400, 120), clamp(rows, 5, 200, 32));
+      t.proc.resize(c, r);
     } catch {
       // el proceso acaba de salir
+      return;
+    }
+    // Se anota para que la interfaz reproduzca la pantalla con el mismo ancho (si no, las líneas se parten distinto).
+    if (t.info.cols !== c || t.info.rows !== r) {
+      t.info.cols = c;
+      t.info.rows = r;
+      this.opts.onChange();
     }
   }
 

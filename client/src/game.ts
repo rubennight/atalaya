@@ -14,13 +14,16 @@ import { BUILTIN_COMMANDS, type SlashCommand } from '../../shared/slash.ts';
 import { Menu, type MenuItem } from './ui/menu.ts';
 import { currentThemeId, nextThemeId, onThemeChange, resolveTheme, setTheme, themeName, themeNameZh } from './ui/themes.ts';
 import { openTerminal, type TerminalWindow } from './ui/terminal.ts';
+import { openDecision, type Choice, type DecisionContent, type DecisionWindow } from './ui/decide.ts';
+import { watchScreen, type ScreenWatch } from './ui/screen.ts';
+import type { ScreenPrompt } from './ui/prompt.ts';
 import { HINT_ZH, LABEL_ZH, PLACEHOLDER_ZH, PROBLEM_ZH, STATUS_ZH, T, WHO_ZH, agoZh, both, zhMode } from './ui/zh.ts';
 
-type Mode = 'root' | 'move' | 'talk' | 'agent' | 'terms' | 'launch' | 'new' | 'resume' | 'roster' | 'sheet' | 'system' | 'confirm';
+type Mode = 'root' | 'move' | 'talk' | 'agent' | 'terms' | 'launch' | 'new' | 'resume' | 'roster' | 'sheet' | 'system';
 
 /** A dónde vuelve Esc / VOLVER desde cada menú. */
 const PARENT: Record<Mode, Mode> = {
-  root: 'root', move: 'root', talk: 'root', agent: 'root', terms: 'root', launch: 'root', system: 'root', confirm: 'root',
+  root: 'root', move: 'root', talk: 'root', agent: 'root', terms: 'root', launch: 'root', system: 'root',
   new: 'launch', resume: 'launch', roster: 'root', sheet: 'roster',
 };
 
@@ -86,7 +89,22 @@ export function startGame(): void {
   let historyItems: HistoryItem[] = [];
   let resumePage = 0;
   let movePage = 0;
-  let confirmState: { text: string; yes: () => void } | undefined;
+  /** Ventana de decisión abierta: para un agente (su id) o para una confirmación de ATALAYA ('confirm'). */
+  let decision: DecisionWindow | undefined;
+  let decisionFor: string | undefined;
+  /** Agentes cuya decisión pendiente se cerró sin responder: no se vuelve a abrir sola hasta que cambie su estado. */
+  const dismissedWait = new Set<string>();
+  /** Lector de la pantalla del agente que espera (para mostrar las opciones exactas de Claude Code). */
+  let screen: { ptyId: string; watch: ScreenWatch } | undefined;
+  let screenPrompt: ScreenPrompt | undefined;
+  let screenReady = false;
+  let screenTimer: number | undefined;
+  /** Última respuesta enviada: evita reabrir la ventana con la pantalla de antes mientras Claude Code la redibuja. */
+  let lastAnswer: { id: string; sig: string; at: number } | undefined;
+  /** Panel flotante de ACCIONES. */
+  let actionsOpen = false;
+  /** A qué menú se entró durante la última fila ejecutada (para decidir si el panel se cierra). */
+  let navigated: Mode | null = null;
   let defs: AgentDef[] = [];
   let rosterPage = 0;
   let sheetDef: AgentDef | undefined;
@@ -170,7 +188,7 @@ export function startGame(): void {
           const pages = pagesOf(show);
           box.setInstant({ ...show, text: pages[0] ?? '' });
           if (pages.length > 1) box.push(pages.slice(1).map((text) => ({ ...show, text })));
-        } else box.setInstant({ who: WHO_ZH.SISTEMA as string, kind: 'narr', text: both(`${name} aún no ha dicho nada. Usa ABRIR TERMINAL para empezar a trabajar con este agente.`, `${name} 还没有说话。使用「终端」开始与该智能体合作。`) });
+        } else box.setInstant({ who: WHO_ZH.SISTEMA as string, kind: 'narr', text: both(`${name} aún no ha dicho nada. Usa el botón de terminal (bajo el clip, junto al campo de mensaje) para empezar a trabajar con este agente.`, `${name} 还没有说话。使用消息框旁回形针下方的终端按钮开始与该智能体合作。`) });
       },
       append: (entries) => {
         const lines = entries.map((e) => toLine(e, name));
@@ -208,12 +226,15 @@ export function startGame(): void {
   // ---------------------------------------------------------------- terminal y control
   function openTermFor(ptyId: string, label: string): void {
     term?.close();
+    setActions(false);
     term = openTerminal({
       ptyId,
       title: T(`TERMINAL 终端 · ${label}`),
       onClose: () => {
         term = undefined;
         sfx.back();
+        // Con la terminal abierta la decisión se contesta allí; al volver, si sigue pendiente, reaparece la ventana.
+        syncDecision();
       },
       onError: (m) => narr(m, undefined, true),
     });
@@ -227,9 +248,199 @@ export function startGame(): void {
     return false;
   };
 
-  function ask(text: string, yes: () => void): void {
-    confirmState = { text, yes };
-    enter('confirm');
+  /** Confirmación de ATALAYA (ASUMIR, APAGAR…): se abre en la ventana de decisión, encima de cualquier otra. */
+  function ask(text: string, yes: () => void, title = '¿Procedo?'): void {
+    decision?.close();
+    setActions(false);
+    const done = (run?: () => void) => (): void => {
+      decision = undefined;
+      decisionFor = undefined;
+      run?.();
+      syncDecision();
+    };
+    decisionFor = 'confirm';
+    decision = openDecision(
+      {
+        kicker: 'ATALAYA · CONFIRMAR 确认',
+        title,
+        note: text,
+        choices: [
+          { label: 'SÍ', labelZh: '确认', key: '1', tone: 'primary', run: done(yes) },
+          { label: 'NO', labelZh: '取消', key: '2', run: done(() => sfx.back()) },
+        ],
+      },
+      done(() => sfx.back()),
+    );
+  }
+
+  // ---------------------------------------------------------------- decisiones de los agentes
+  const promptSig = (p: ScreenPrompt | undefined): string => (p ? `${p.question}\n${p.options.map((o) => o.label).join('\n')}` : '');
+
+  /** Envía la elección a Claude Code y deja constancia en el diálogo. */
+  function answer(a: AgentInfo, keys: string, what: string): void {
+    lastAnswer = { id: a.id, sig: promptSig(screenPrompt), at: Date.now() };
+    sfx.ok();
+    if (a.demo) return narr(`(demo) Habrías elegido «${what}». Los agentes de la demo no reciben teclas.`, `（演示）你选择了「${what}」。演示中的智能体不会接收按键。`);
+    if (!a.ptyId) return;
+    void sendToPty(a.ptyId, keys);
+    narr(`Respuesta enviada a ${a.name}: ${what}`, `已向 ${a.name} 发送回复：${what}`);
+    // Pasado un momento se vuelve a mirar: puede que Claude Code haga otra pregunta seguida.
+    window.setTimeout(syncDecision, 1600);
+  }
+
+  /** Contenido de la ventana para un agente que espera: la pregunta y las opciones tal como las dibuja Claude Code. */
+  function waitContent(a: AgentInfo): DecisionContent {
+    const p = a.ptyId ? screenPrompt : undefined;
+    const kicker = `${a.name} · DECISIÓN 决定`;
+    const title = a.waitingFor ? a.waitingFor.charAt(0).toUpperCase() + a.waitingFor.slice(1) : `${a.name} te necesita`;
+    const terminal: Choice = { label: 'RESPONDER EN LA TERMINAL', labelZh: '在终端中回复', detail: 'Abre su Claude Code real para contestar a mano (por ejemplo, para escribir otra respuesta).', run: () => openTermFor(a.ptyId!, a.name) };
+    const later: Choice = { label: 'DECIDIR DESPUÉS', labelZh: '稍后决定', detail: 'Cierra esta ventana; la decisión queda pendiente en ACCIONES.', run: () => dismissWait(a) };
+    if (a.demo) {
+      return {
+        kicker,
+        title,
+        text: 'Bash command\n\n  mvn clean install\n\nDo you want to proceed?',
+        note: 'Agente de la demo: puedes probar la ventana, pero no recibe teclas. · 演示智能体：可以试用此窗口，但它不会接收按键。',
+        choices: [
+          { label: 'Yes', key: '1', tone: 'primary', run: () => answer(a, '1', 'Yes') },
+          { label: "Yes, and don't ask again for mvn", key: '2', run: () => answer(a, '2', "Yes, and don't ask again") },
+          { label: 'No, and tell Claude what to do differently', key: '3', tone: 'danger', run: () => answer(a, '3', 'No') },
+          later,
+        ],
+      };
+    }
+    if (!a.ptyId) {
+      return {
+        kicker,
+        title,
+        note: both(
+          `${a.name} corre en otro terminal: desde aquí solo puedo responderle si la ASUMO (cierro esa sesión y la retomo aquí con la conversación intacta). También puedes contestar en su terminal.`,
+          `${a.name} 正在另一个终端中运行：只有接管后（关闭那边的会话并在此恢复，对话保留）我才能在这里回复。你也可以在它的终端中回复。`,
+        ),
+        choices: [
+          { label: 'ASUMIR Y RESPONDER', labelZh: '接管并回复', key: '1', tone: 'primary', detail: 'Te pediré confirmación antes de cerrar nada.', run: () => askTakeover(a, 'responderle', '回复它') },
+          { label: 'LO CONTESTO EN SU TERMINAL', labelZh: '我在它的终端中回复', key: '2', run: () => dismissWait(a) },
+        ],
+      };
+    }
+    if (p) {
+      return {
+        kicker,
+        title,
+        text: p.question || undefined,
+        choices: [
+          ...p.options.map((o): Choice => ({
+            label: o.label,
+            detail: o.detail,
+            key: o.n <= 9 ? String(o.n) : undefined,
+            tone: o.selected ? 'primary' : /^no\b/i.test(o.label) ? 'danger' : undefined,
+            // Claude Code elige la opción al pulsar su número (sin Enter): una sola tecla, sin depender del cursor.
+            run: () => answer(a, String(o.n), o.label),
+          })),
+          terminal,
+          later,
+        ],
+      };
+    }
+    return {
+      kicker,
+      title,
+      note: 'No pude leer las opciones en su pantalla. APROBAR acepta la opción marcada por defecto (Enter) y RECHAZAR la cancela (Esc). · 无法读取屏幕上的选项。「批准」接受默认选项（回车），「拒绝」取消（Esc）。',
+      choices: [
+        { label: 'APROBAR', labelZh: '批准', key: '1', tone: 'primary', detail: 'Envía Enter: acepta la opción marcada.', run: () => answer(a, '\r', 'APROBAR') },
+        { label: 'RECHAZAR', labelZh: '拒绝', key: '2', tone: 'danger', detail: 'Envía Esc: rechaza o cancela.', run: () => answer(a, '\x1b', 'RECHAZAR') },
+        terminal,
+        later,
+      ],
+    };
+  }
+
+  function dismissWait(a: AgentInfo): void {
+    dismissedWait.add(a.id);
+    sfx.back();
+    setHint(`${a.name} sigue esperando: la decisión está en ACCIONES.`, `${a.name} 仍在等待：决定在「操作」中。`);
+    refresh();
+  }
+
+  /** Vuelve a mostrar la decisión pendiente del agente (desde ACCIONES o el aviso). */
+  function reopenWait(a: AgentInfo): void {
+    dismissedWait.delete(a.id);
+    lastAnswer = undefined;
+    setActions(false);
+    syncDecision();
+  }
+
+  /** Lee la pantalla del agente que espera; lo deja de leer en cuanto ya no hay nada que decidir. */
+  function syncScreen(a: AgentInfo | undefined): void {
+    const pty = a && a.status === 'waiting' && a.ptyId ? snap()?.pty.terminals.find((t) => t.id === a.ptyId && t.exitedAt === undefined) : undefined;
+    if (screen && screen.ptyId !== pty?.id) {
+      screen.watch.close();
+      screen = undefined;
+      screenPrompt = undefined;
+      screenReady = false;
+      window.clearTimeout(screenTimer);
+    }
+    if (!pty) return;
+    if (screen) return screen.watch.resize(pty.cols, pty.rows);
+    const watch = watchScreen(pty.id, pty.cols, pty.rows, (p) => {
+      screenPrompt = p;
+      screenReady = true;
+      syncDecision();
+    });
+    if (!watch) {
+      screenReady = true;
+      return;
+    }
+    screen = { ptyId: pty.id, watch };
+    // Si la pantalla tarda en llegar, la ventana se abre igual (con APROBAR/RECHAZAR) y se completa al leerla.
+    screenTimer = window.setTimeout(() => {
+      screenReady = true;
+      syncDecision();
+    }, 900);
+  }
+
+  /** Abre, actualiza o cierra la ventana de decisión según el estado del agente seleccionado. Es idempotente. */
+  function syncDecision(): void {
+    const a = curAgent();
+    syncScreen(a);
+    if (decisionFor === 'confirm') return;
+    const pending = !!a && a.status === 'waiting' && !dismissedWait.has(a.id) && !term && !forgeWin;
+    if (!pending || (a.ptyId && !screenReady)) {
+      if (decision && !pending) {
+        decision.close();
+        decision = undefined;
+        decisionFor = undefined;
+      }
+      return;
+    }
+    // Justo después de responder, la pantalla puede seguir mostrando la pregunta ya contestada: no se reabre con ella.
+    if (lastAnswer?.id === a.id && (Date.now() - lastAnswer.at < 1500 || lastAnswer.sig === promptSig(screenPrompt))) {
+      if (Date.now() - lastAnswer.at < 1500) window.setTimeout(syncDecision, 1600 - (Date.now() - lastAnswer.at));
+      return;
+    }
+    const content = waitContent(a);
+    if (decision?.isOpen && decisionFor === a.id) return decision.update(content);
+    decision?.close();
+    setActions(false);
+    decisionFor = a.id;
+    // Toda elección suelta la ventana antes de actuar (puede abrir otra: la confirmación de ASUMIR o la terminal).
+    const wrap = (c: DecisionContent): DecisionContent => ({
+      ...c,
+      choices: c.choices.map((ch) => ({
+        ...ch,
+        run: () => {
+          decision = undefined;
+          decisionFor = undefined;
+          ch.run();
+        },
+      })),
+    });
+    const win = openDecision(wrap(content), () => {
+      decision = undefined;
+      decisionFor = undefined;
+      dismissWait(a);
+    });
+    decision = { update: (c) => win.update(wrap(c)), close: () => win.close(), get isOpen() { return win.isOpen; } };
   }
 
   /** Pide confirmación para asumir la sesión. Con `send`, tras asumirla entrega ese mensaje en vez de abrir la terminal. */
@@ -271,7 +482,10 @@ export function startGame(): void {
     const a = curAgent();
     if (a?.ptyId) return openTermFor(a.ptyId, a.name);
     // Terminales que ATALAYA ya abrió (por ejemplo, una sesión nueva que aún espera confirmar la carpeta).
-    if (snap()?.pty.terminals.length) return enter('terms');
+    if (snap()?.pty.terminals.length) {
+      enter('terms');
+      return setActions(true);
+    }
     if (!a) return narr('No hay ningún agente aquí. Usa NUEVA SESIÓN para abrir una.', '这里没有智能体。使用「新建会话」打开一个。');
     askTakeover(a, 'abrir su terminal', '打开它的终端');
   }
@@ -368,7 +582,7 @@ export function startGame(): void {
   // ---------------------------------------------------------------- menús
   /** Fila del menú. El chino de la etiqueta y de la explicación sale de los diccionarios de ui/zh.ts, salvo que `extra` lo dé. */
   const item = (label: string, tag: string, hint: string, run: () => void, extra: Partial<MenuItem> = {}): MenuItem => ({ label, tag, hint, labelZh: LABEL_ZH[label], hintZh: HINT_ZH[hint], run, ...extra });
-  const back = (to: Mode = 'root'): MenuItem => item('VOLVER', '返回', 'Regresar al menú anterior.', () => enter(to));
+  const back = (to: Mode = 'root'): MenuItem => item('VOLVER', '返回', 'Regresar al menú anterior.', () => enter(to), { keep: true });
 
   function items(): MenuItem[] {
     const s = snap();
@@ -383,11 +597,13 @@ export function startGame(): void {
             if (here.length > 1) enter('talk');
             else startTalk(here[0]);
           }),
-          item('ABRIR TERMINAL', '终端', 'Ventana con el Claude Code real de este agente, para trabajar directamente.', openTerm),
+          // La terminal del agente se abre con el botón bajo el clip del campo de mensaje. Sin agente a quien escribirle (ese
+          // campo no se ve), las terminales que ATALAYA ya abrió siguen a mano desde aquí.
+          ...((!a || a.demo) && s?.pty.terminals.length ? [item('TERMINALES', '终端', 'Terminales que ATALAYA ya abrió (por ejemplo, una sesión nueva que aún arranca).', () => enter('terms'), { hintZh: 'ATALAYA 已打开的终端（例如仍在启动的新会话）。' })] : []),
           item('AGENTES', '智能体', 'Los agentes que tienes definidos (revisor, especialista…): ver su ficha, invocarlos o crear uno.', () => enter('roster')),
           item('NUEVA SESIÓN', '新建', 'Abre Claude Code en una carpeta, o retoma una conversación anterior.', () => enter('launch')),
           item('AJUSTES', '设置', 'Sonido, tema claro/oscuro, avance automático y registro.', () => enter('system')),
-          ...(a ? [item('ACCIONES DEL AGENTE', a.status === 'waiting' ? '!' : '操作', a.status === 'waiting' ? `${a.name} espera tu permiso: aprobar o rechazar.` : `Aprobar, rechazar o apagar a ${a.name}.`, () => enter('agent'), { alert: a.status === 'waiting', hintZh: a.status === 'waiting' ? `${a.name} 正在等待你的许可：批准或拒绝。` : `批准、拒绝或关闭 ${a.name}。` })] : []),
+          ...(a ? [item('ACCIONES DEL AGENTE', a.status === 'waiting' ? '!' : '操作', a.status === 'waiting' ? `${a.name} espera tu decisión: ver la pregunta y elegir.` : `Terminal, asumir o apagar a ${a.name}.`, () => (a.status === 'waiting' ? reopenWait(a) : enter('agent')), { alert: a.status === 'waiting', hintZh: a.status === 'waiting' ? `${a.name} 正在等待你的决定：查看问题并选择。` : `终端、接管或关闭 ${a.name}。` })] : []),
         ];
       case 'move': {
         const locs = s?.locations ?? [];
@@ -406,7 +622,7 @@ export function startGame(): void {
           list.push(item('MÁS', '▼', `Página ${movePage + 1}/${pages}`, () => {
             movePage = (movePage + 1) % pages;
             setMenu();
-          }));
+          }, { keep: true }));
         }
         list.push(back());
         return list;
@@ -425,15 +641,11 @@ export function startGame(): void {
       case 'agent': {
         if (!a) return [back()];
         const out: MenuItem[] = [];
-        if (a.status === 'waiting' && a.ptyId) {
-          out.push(item('APROBAR', '↵', 'Envía Enter: acepta la opción marcada por defecto', () => {
-            void sendKeys(a, '\r');
+        if (a.status === 'waiting') {
+          out.push(item('DECIDIR', '决定', 'Ver la pregunta del agente y elegir una de sus opciones.', () => {
             enter('root');
-          }, { alert: true }));
-          out.push(item('RECHAZAR', 'esc', 'Envía Esc: rechaza o cancela', () => {
-            void sendKeys(a, '\x1b');
-            enter('root');
-          }));
+            reopenWait(a);
+          }, { alert: true, labelZh: '决定', hintZh: '查看智能体的问题并选择一个选项。' }));
         }
         out.push(a.ptyId ? item('TERMINAL', '终端', 'Abrir su terminal real', openTerm) : item('ASUMIR', '接管', 'Cerrar la sesión externa y retomarla aquí', () => askTakeover(a, 'controlarlo', '控制它')));
         out.push(item('APAGAR', '关闭', `Cerrar la sesión de ${a.name}`, () => {
@@ -488,7 +700,7 @@ export function startGame(): void {
         if (pages > 1) list.push(item('MÁS', '▼', `Página ${rosterPage + 1}/${pages}`, () => {
           rosterPage = (rosterPage + 1) % pages;
           setMenu();
-        }));
+        }, { keep: true }));
         list.push(back());
         return list;
       }
@@ -512,7 +724,7 @@ export function startGame(): void {
         const known = (s?.locations ?? []).slice(0, 4).map((l) => item(short(l.name, 24), '→', l.cwd, () => {
           input.value = l.cwd;
           input.focus();
-        }));
+        }, { keep: true }));
         return [...known, item('ABRIR', '打开', 'Abre Claude Code en la carpeta escrita', () => inputHandler?.submit(input.value)), back('launch')];
       }
       case 'resume': {
@@ -537,7 +749,7 @@ export function startGame(): void {
           list.push(item('MÁS', '▼', `Página ${resumePage + 1}/${pages}`, () => {
             resumePage = (resumePage + 1) % pages;
             setMenu();
-          }));
+          }, { keep: true }));
         }
         list.push(back('launch'));
         return list;
@@ -557,26 +769,21 @@ export function startGame(): void {
           back(),
         ];
       }
-      case 'confirm':
-        return [
-          item('SÍ', '确认', 'Confirmar', () => {
-            const c = confirmState;
-            confirmState = undefined;
-            enter('root');
-            c?.yes();
-          }),
-          item('NO', '取消', 'Cancelar', () => {
-            confirmState = undefined;
-            enter('root');
-            box.clear();
-          }),
-        ];
     }
   }
 
   const menu = new Menu($('menu'), {
     onMove: () => sfx.move(),
-    onOk: () => sfx.ok(),
+    onOk: () => {
+      sfx.ok();
+      navigated = null;
+    },
+    // El panel se cierra tras una acción; sigue abierto si la fila entró en otro menú o es de las que se repiten
+    // (VOLVER, MÁS, los interruptores de AJUSTES).
+    onDone: (it) => {
+      if (it.keep || (navigated && navigated !== 'root') || (!navigated && mode === 'system')) return;
+      setActions(false);
+    },
     onHover: (it) => {
       // La explicación de cada comando ya se ve en su fila; aquí solo se limpia algún aviso anterior.
       setHint('');
@@ -597,7 +804,6 @@ export function startGame(): void {
     roster: { title: 'AGENTES', zh: '智能体', lead: 'Agentes definidos en tu equipo. U = de usuario (todos tus proyectos), P = de un proyecto. Elige uno para ver su ficha, crea uno nuevo o importa un .md que ya tengas.', leadZh: '你已定义的智能体。U = 用户级（所有项目），P = 项目级。选择一个查看档案、新建一个，或导入已有的 .md。' },
     sheet: { title: 'FICHA', zh: '档案', lead: 'Este es el agente que elegiste.', leadZh: '这是你选择的智能体。' },
     system: { title: 'AJUSTES', zh: '设置', lead: 'Preferencias de la interfaz y estado del sistema.', leadZh: '界面偏好与系统状态。' },
-    confirm: { title: 'CONFIRMAR', zh: '确认', lead: 'Esta acción necesita tu confirmación antes de ejecutarse.', leadZh: '此操作需要你确认后才会执行。' },
   };
   const menuTitle = $('menuTitle');
   const menuLead = $('menuLead');
@@ -623,6 +829,7 @@ export function startGame(): void {
   function enter(next: Mode): void {
     hideInput();
     mode = next;
+    navigated = next;
     if (next !== 'roster' && next !== 'sheet') sheetData = null;
     if (next === 'roster') {
       rosterPage = 0;
@@ -673,7 +880,6 @@ export function startGame(): void {
     } else {
       input.removeAttribute('list');
     }
-    if (next === 'confirm' && confirmState) box.setInstant({ who: WHO_ZH.SISTEMA as string, kind: 'narr', text: confirmState.text });
     if (next === 'system') showStatus();
     setMenu();
   }
@@ -707,6 +913,7 @@ export function startGame(): void {
   function openForgeForm(file?: File): void {
     if (forgeWin) return;
     const loc = curLoc();
+    setActions(false);
     forgeWin = openForge({
       project: loc ? { name: loc.name, cwd: loc.cwd } : undefined,
       existing: defs,
@@ -714,6 +921,7 @@ export function startGame(): void {
       create: (input) => api.post<AgentDef>('/api/agent-defs', input),
       onClose: () => {
         forgeWin = undefined;
+        syncDecision();
       },
       onDone: (def) => {
         defs = [...defs.filter((d) => d.id !== def.id), def];
@@ -721,6 +929,7 @@ export function startGame(): void {
         sfx.ok();
         sheetDef = def;
         enter('sheet');
+        setActions(true);
         narr(`Agente «${def.name}» creado en ${def.path}`, `智能体「${def.name}」已创建于 ${def.path}`);
       },
     });
@@ -749,7 +958,7 @@ export function startGame(): void {
     sfx.enabled = settings.sound;
     box.auto = settings.auto;
     if (key === 'zh') applyZh();
-    if (key === 'menu' || key === 'subs') {
+    if (key === 'subs') {
       applyPanels();
       sfx.ok();
     }
@@ -757,21 +966,30 @@ export function startGame(): void {
   }
 
   /**
-   * Paneles de la derecha: ACCIONES (junto al diálogo) y SUBAGENTES (junto a los agentes activos). El CSS anima la
-   * apertura y el cierre a partir de `data-side` / `data-subs` en <html> (los mismos que fija theme-boot.ts al cargar);
-   * `inert` saca del foco y de los lectores de pantalla lo que está cerrado.
+   * Columna de SUBAGENTES (junto a los agentes activos). El CSS anima la apertura y el cierre a partir de `data-subs` en
+   * <html> (el mismo que fija theme-boot.ts al cargar); `inert` saca del foco y de los lectores de pantalla lo cerrado.
    */
   function applyPanels(): void {
-    const root = document.documentElement;
-    root.dataset.side = settings.menu ? 'on' : 'off';
-    root.dataset.subs = settings.subs ? 'on' : 'off';
-    $('menuPanel').inert = !settings.menu;
+    document.documentElement.dataset.subs = settings.subs ? 'on' : 'off';
     $('dSubsCol').inert = !settings.subs;
-    for (const [id, name, on] of [['navMenu', 'ACCIONES', settings.menu], ['navSubs', 'SUBAGENTES', settings.subs]] as const) {
-      const b = $(id);
-      b.textContent = `${name} · ${on ? 'SÍ' : 'NO'}`;
-      b.setAttribute('aria-pressed', String(on));
-    }
+    const b = $('navSubs');
+    b.textContent = `SUBAGENTES · ${settings.subs ? 'SÍ' : 'NO'}`;
+    b.setAttribute('aria-pressed', String(settings.subs));
+  }
+
+  /** Panel flotante de ACCIONES: se despliega sobre la página desde el botón de abajo a la derecha. */
+  const fab = $('fab');
+  const menuPanel = $('menuPanel');
+  function setActions(open: boolean): void {
+    if (actionsOpen === open) return;
+    actionsOpen = open;
+    fab.setAttribute('aria-expanded', String(open));
+    setShown(menuPanel, open, 'drop');
+    if (open) {
+      setMenu(menu.cursor);
+      // El foco entra en la fila marcada: así las flechas, Enter y Tab siguen el panel sin tocar el ratón.
+      requestAnimationFrame(() => menuPanel.querySelector<HTMLElement>('.slot.on')?.focus({ preventScroll: true }));
+    } else if (menuPanel.contains(document.activeElement)) fab.focus({ preventScroll: true });
   }
 
   /**
@@ -927,6 +1145,7 @@ export function startGame(): void {
       return dRow(d.name, T(d.scope === 'user' ? 'USUARIO 用户' : 'PROYECTO 项目'), d.description || T('Sin descripción. · 无描述。'), meta, sheetDef?.id === d.id, () => {
         sheetDef = d;
         enter('sheet');
+        setActions(true);
         sfx.ok();
         sheetEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
       }, metaZh);
@@ -940,7 +1159,10 @@ export function startGame(): void {
         const more = dEl('li', 'dnote');
         const btn = dEl('button', 'lnk', T(`Ver los ${user.length - 5} restantes en AGENTES → · 在「智能体」中查看其余 ${user.length - 5} 个`));
         btn.type = 'button';
-        btn.addEventListener('click', () => enter('roster'));
+        btn.addEventListener('click', () => {
+          enter('roster');
+          setActions(true);
+        });
         more.append(btn);
         subs.push(more);
       }
@@ -993,6 +1215,8 @@ export function startGame(): void {
       statusSub.textContent = T(s.demo ? 'modo demo · 演示模式' : 'sin proyectos · 暂无项目');
     }
     if (mode === 'root' || mode === 'move' || mode === 'talk' || mode === 'agent' || mode === 'terms') menu.refresh(items());
+    fab.classList.toggle('alert', agentsHere().some((x) => x.status === 'waiting'));
+    syncDecision();
   }
 
   // ---------------------------------------------------------------- alertas
@@ -1006,6 +1230,7 @@ export function startGame(): void {
       setShown(toastEl, false, 'toast');
       if (selLoc !== a.location) selectLocation(a.location, false);
       selectAgent(a.id);
+      reopenWait(a);
     };
     window.setTimeout(() => {
       setShown(toastEl, false, 'toast');
@@ -1034,6 +1259,7 @@ export function startGame(): void {
     const alreadyRunning = !firstSnapshot;
     for (const a of s.agents) {
       if (alreadyRunning && a.status === 'waiting' && lastStatus.get(a.id) !== 'waiting') alertWaiting(a);
+      if (a.status !== 'waiting') dismissedWait.delete(a.id);
       lastStatus.set(a.id, a.status);
     }
     const alive = new Set(s.agents.map((a) => a.id));
@@ -1140,6 +1366,10 @@ export function startGame(): void {
   }
   const chatFile = $<HTMLInputElement>('chatFile');
   $('chatAttach').addEventListener('click', () => chatFile.click());
+  $('chatTerm').addEventListener('click', () => {
+    sfx.ok();
+    openTerm();
+  });
   chatFile.addEventListener('change', () => {
     void attachFiles([...(chatFile.files ?? [])]);
     chatFile.value = '';
@@ -1185,7 +1415,20 @@ export function startGame(): void {
   $('navLog').addEventListener('click', () => backlog.toggle());
   $('navTheme').addEventListener('click', cycleTheme);
   $('navZh').addEventListener('click', () => toggle('zh'));
-  $('navMenu').addEventListener('click', () => toggle('menu'));
+  fab.addEventListener('click', () => {
+    sfx.move();
+    setActions(!actionsOpen);
+  });
+  $('menuClose').addEventListener('click', () => {
+    sfx.back();
+    setActions(false);
+  });
+  // Un clic fuera del panel lo cierra (salvo en otra ventana: terminal, formulario o decisión, que van encima).
+  document.addEventListener('pointerdown', (e) => {
+    const t = e.target as HTMLElement | null;
+    if (!actionsOpen || !t || menuPanel.contains(t) || fab.contains(t) || t.closest('.tmodal')) return;
+    setActions(false);
+  }, true);
   $('navSubs').addEventListener('click', () => toggle('subs'));
   applyPanels();
   const paintThemeName = (): void => {
@@ -1209,33 +1452,37 @@ export function startGame(): void {
   });
 
   document.addEventListener('keydown', (e) => {
-    if (term || forgeWin || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (term || forgeWin || decision?.isOpen || e.ctrlKey || e.metaKey || e.altKey) return;
     const tag = (e.target as HTMLElement | null)?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;
     // Con una fila o un botón enfocado, Enter y Espacio ya los atiende el propio botón: si también los tratáramos aquí,
     // la acción se ejecutaría dos veces.
     if (tag === 'BUTTON' && (e.key === 'Enter' || e.key === ' ')) return;
     switch (e.key) {
-      // Con el panel ACCIONES cerrado, sus teclas no hacen nada a ciegas: P lo vuelve a abrir.
+      // Con el panel ACCIONES cerrado, sus teclas no hacen nada a ciegas: P (o el botón flotante) lo abre.
       case 'ArrowUp':
-        if (!settings.menu) return;
+        if (!actionsOpen) return;
         menu.move(-1);
         break;
       case 'ArrowDown':
-        if (!settings.menu) return;
+        if (!actionsOpen) return;
         menu.move(1);
         break;
       case 'Enter':
-        if (!settings.menu) return;
+        if (!actionsOpen) return;
         menu.activate();
         break;
       case 'p':
       case 'P':
-        toggle('menu');
+        sfx.move();
+        setActions(!actionsOpen);
         break;
       case 'Escape':
         if (backlog.visible) backlog.toggle(false);
-        else if (mode !== 'root') {
+        else if (actionsOpen && mode === 'root') {
+          sfx.back();
+          setActions(false);
+        } else if (mode !== 'root') {
           sfx.back();
           enter(PARENT[mode]);
           box.clear();
@@ -1269,7 +1516,7 @@ export function startGame(): void {
         }
         break;
       default:
-        if (/^[1-9]$/.test(e.key) && settings.menu) menu.activate(Number(e.key) - 1);
+        if (/^[1-9]$/.test(e.key) && actionsOpen) menu.activate(Number(e.key) - 1);
         else return;
     }
     e.preventDefault();

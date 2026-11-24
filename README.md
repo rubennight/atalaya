@@ -30,17 +30,24 @@ Abre <http://localhost:4798>. Requisitos: **Node ≥ 22.13** (probado con Node 2
 
 | Comando | Qué hace |
 | --- | --- |
-La lista de comandos está a la derecha; cada fila explica qué hace y lleva su hanzi.
+La lista de comandos se despliega desde el botón flotante **ACCIONES 指令** (abajo a la derecha, o tecla **P**); cada
+fila explica qué hace y lleva su hanzi.
 
 | Comando | Qué hace |
 | --- | --- |
 | **CAMBIAR PROYECTO** 移动 | Cambia de proyecto (carpeta). Parpadea `!` si alguien ahí te necesita. |
 | **ESCRIBIR AL AGENTE** 对话 | Escribe un mensaje al agente seleccionado (si ATALAYA lo controla). |
-| **ABRIR TERMINAL** 终端 | Abre su terminal real (xterm.js) en una ventana. `Alt+Q` la cierra; la sesión sigue viva. |
 | **AGENTES** 智能体 | Lista los **agentes de Claude Code** definidos (`~/.claude/agents/*.md` y `<proyecto>/.claude/agents/*.md`), muestra su **ficha**, los **invoca** en una carpeta (`claude --agent <nombre>`) o **forja uno nuevo** con CREAR. |
 | **NUEVA SESIÓN** 新建 | **CARPETA**: sesión nueva de Claude Code en la ruta que escribas. **RETOMAR**: lista tus conversaciones recientes y las retoma con `claude --resume`. |
 | **AJUSTES** 设置 | Sonido, anotaciones en chino, tema (Auto, Claro, Oscuro), avance automático, registro y estado. |
-| **ACCIONES DEL AGENTE** 操作 | APROBAR (Enter), RECHAZAR (Esc), TERMINAL/ASUMIR, APAGAR. |
+| **ACCIONES DEL AGENTE** 操作 | DECIDIR (si espera tu respuesta), TERMINAL/ASUMIR, APAGAR. |
+
+La **terminal real** del agente (xterm.js) se abre con el botón de terminal que hay bajo el clip, junto al campo de
+mensaje. `Alt+Q` la cierra; la sesión sigue viva.
+
+**Decisiones**: cuando un agente pide permiso o hace una pregunta con opciones, aparece una ventana con la pregunta
+completa y las opciones exactas de Claude Code (se leen de su pantalla); un clic o su número la elige. Las confirmaciones
+de ATALAYA (ASUMIR, APAGAR) usan la misma ventana. Esc la cierra y la decisión queda pendiente en ACCIONES.
 
 Bajo la cabecera, el panel **Agentes activos / Subagentes** muestra, para el proyecto actual, qué hace cada sesión que
 corre (título, estado, última actividad, si la controlas) y los subagentes definidos para ese proyecto y para tu
@@ -86,14 +93,14 @@ guiones, el modelo desconocido hereda el de la sesión, y las herramientas o cam
 
 ### Paneles y movimiento
 
-* **ACCIONES** y **SUBAGENTES** (los paneles de la derecha) se activan o desactivan con los botones de la barra; **P**
-  abre/cierra ACCIONES. Se plegan con una transición y la elección se recuerda.
+* **ACCIONES** es un botón flotante: al pulsarlo (o con **P**) despliega el menú encima de la página; Esc o un clic fuera
+  lo cierran. **SUBAGENTES** (columna de la derecha) se activa o desactiva con su botón de la barra y se recuerda.
 * Todo lo que aparece o desaparece (ficha, registro, avisos, menú `/`, terminal, filas del menú y del proyecto, cambio de
   tema o de chino) entra y sale con una animación suave. Si tu sistema pide menos movimiento, se desactiva sola.
 * **`/`** abre el menú de comandos como el de la terminal de Claude Code: ↑↓ eligen, Tab o Enter completan el nombre, Esc
   cierra. Salen los comandos integrados (lista fija, puede variar según tu versión de Claude Code) y los tuyos, leídos de
   `commands/` y `skills/` de tu cuenta y del proyecto. Los comandos que abren un selector (`/model`, `/config`…) se
-  ven en ABRIR TERMINAL.
+  ven en la terminal (botón bajo el clip).
 * **Adjuntos**: el botón del clip, arrastrar archivos sobre el campo o pegar una captura (Ctrl+V). El navegador no revela
   la ruta original de un archivo, así que se guarda una copia en una carpeta temporal (máx. 25 MB, se borra a las 24 h) y
   el mensaje lleva su ruta con `@` (por ejemplo `@C:/Users/tú/AppData/Local/Temp/atalaya-uploads/1a2b3c4d-foto.png`). También puedes escribir tú una ruta.

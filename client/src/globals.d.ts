@@ -6,6 +6,9 @@ interface XTerm {
   cols: number;
   rows: number;
   options: { theme?: Record<string, string> };
+  /** Pantalla ya interpretada (la usa ui/screen.ts para leer las decisiones sin abrir ninguna ventana). */
+  buffer: { active: { length: number; getLine(i: number): { translateToString(trimRight?: boolean): string } | undefined } };
+  resize(cols: number, rows: number): void;
   open(el: HTMLElement): void;
   write(data: string, cb?: () => void): void;
   reset(): void;

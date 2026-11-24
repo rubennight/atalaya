@@ -64,3 +64,21 @@ test('PtyManager lanza claude --agent y valida el nombre', () => {
   assert.equal(info.agentName, 'guardia');
   assert.throws(() => ptys.create({ cwd: process.cwd(), agent: '--dangerously-skip-permissions' }), /inválido/);
 });
+
+test('PtyManager anota el tamaño del terminal al abrirlo y al cambiarlo', () => {
+  const sizes: number[][] = [];
+  let changes = 0;
+  const spawn = () => ({ pid: 1, onData() {}, onExit() {}, write() {}, resize(c: number, r: number) { sizes.push([c, r]); }, kill() {} });
+  const ptys = new PtyManager({ spawn, claudeBin: '/bin/claude', accounts: () => [{ id: 'default', dir: '/x', isDefault: true }], onChange: () => changes++, platform: 'linux' });
+  const info = ptys.create({ cwd: process.cwd(), cols: 100, rows: 30 });
+  assert.deepEqual([info.cols, info.rows], [100, 30]);
+  const before = changes;
+  ptys.resize(info.id, 90, 9999);
+  const now = ptys.status().terminals.find((t) => t.id === info.id)!;
+  assert.deepEqual([now.cols, now.rows], [90, 200]);
+  assert.deepEqual(sizes, [[90, 200]]);
+  assert.equal(changes, before + 1);
+  // El mismo tamaño otra vez no avisa a nadie (la xterm reajusta a menudo mientras se arrastra la esquina).
+  ptys.resize(info.id, 90, 200);
+  assert.equal(changes, before + 1);
+});

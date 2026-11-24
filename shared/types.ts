@@ -59,6 +59,9 @@ export interface PtyInfo {
   startedAt: number;
   exitedAt?: number;
   exitCode?: number;
+  /** Tamaño actual del pseudo-terminal: la interfaz lo necesita para reproducir su pantalla y leer las decisiones. */
+  cols: number;
+  rows: number;
 }
 
 export interface PtyStatus {

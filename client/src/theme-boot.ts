@@ -7,8 +7,7 @@ try {
   // Lo mismo con las anotaciones en chino: si se apagaron, no deben verse ni un instante mientras carga el resto.
   const prefs = JSON.parse(localStorage.getItem('atalaya.settings') || '{}');
   document.documentElement.dataset.zh = prefs && prefs.zh === false ? 'off' : 'on';
-  // Y con los paneles de la derecha: si se ocultaron, nacen ya cerrados (sin animación de cierre al cargar).
-  document.documentElement.dataset.side = prefs && prefs.menu === false ? 'off' : 'on';
+  // Y con la columna de SUBAGENTES: si se ocultó, nace ya cerrada (sin animación de cierre al cargar).
   document.documentElement.dataset.subs = prefs && prefs.subs === false ? 'off' : 'on';
 } catch (e) {
   // sin almacenamiento: initTheme() decide después
