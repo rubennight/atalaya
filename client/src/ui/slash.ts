@@ -2,6 +2,7 @@
 // comandos disponibles; se filtra mientras sigues escribiendo, ↑↓ eligen y Tab o Enter completan el nombre.
 import type { SlashCommand } from '../../../shared/slash.ts';
 import { setShown } from './motion.ts';
+import { esSpan } from './zh.ts';
 
 const SOURCE_LABEL: Record<SlashCommand['source'], string> = { builtin: 'integrado', user: 'usuario', project: 'proyecto', skill: 'skill' };
 
@@ -99,14 +100,13 @@ export class SlashMenu {
       n.textContent = `/${c.name}`;
       const d = document.createElement('span');
       d.className = 'sl-d';
-      d.textContent = c.description;
       if (c.descriptionZh) {
         const z = document.createElement('span');
         z.className = 'z';
         z.lang = 'zh';
         z.textContent = c.descriptionZh;
-        d.append(z);
-      }
+        d.append(esSpan(c.description), z);
+      } else d.textContent = c.description;
       const s = document.createElement('span');
       s.className = 'sl-s';
       s.textContent = SOURCE_LABEL[c.source];

@@ -7,6 +7,8 @@ try {
   // Lo mismo con las anotaciones en chino: si se apagaron, no deben verse ni un instante mientras carga el resto.
   const prefs = JSON.parse(localStorage.getItem('atalaya.settings') || '{}');
   document.documentElement.dataset.zh = prefs && prefs.zh === false ? 'off' : 'on';
+  // Y con el español (si se apagó, solo si el chino sigue encendido: nunca los dos a la vez).
+  document.documentElement.dataset.es = prefs && prefs.es === false && prefs.zh !== false ? 'off' : 'on';
   // Y con la columna de SUBAGENTES: si se ocultó, nace ya cerrada (sin animación de cierre al cargar).
   document.documentElement.dataset.subs = prefs && prefs.subs === false ? 'off' : 'on';
 } catch (e) {

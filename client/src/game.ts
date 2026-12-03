@@ -17,7 +17,8 @@ import { openTerminal, type TerminalWindow } from './ui/terminal.ts';
 import { openDecision, type Choice, type DecisionContent, type DecisionWindow } from './ui/decide.ts';
 import { watchScreen, type ScreenWatch } from './ui/screen.ts';
 import type { ScreenPrompt } from './ui/prompt.ts';
-import { HINT_ZH, LABEL_ZH, PLACEHOLDER_ZH, PROBLEM_ZH, STATUS_ZH, T, WHO_ZH, agoZh, both, zhMode } from './ui/zh.ts';
+import { projectTabs } from './ui/projects.ts';
+import { HINT_ZH, LABEL_ZH, PLACEHOLDER_ZH, PROBLEM_ZH, STATUS_ZH, T, WHO_ZH, agoZh, both, esSpan, zhMode } from './ui/zh.ts';
 
 type Mode = 'root' | 'move' | 'talk' | 'agent' | 'terms' | 'launch' | 'new' | 'resume' | 'roster' | 'sheet' | 'system';
 
@@ -49,6 +50,8 @@ function ago(ms: number): string {
 }
 
 const short = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+/** Cómo se llama un agente en pantalla: el nombre de su conversación y, si aún no tiene, su alias aleatorio. */
+const nameOf = (a: AgentInfo): string => a.title?.trim() || a.name;
 const enc = encodeURIComponent;
 
 export function startGame(): void {
@@ -57,6 +60,7 @@ export function startGame(): void {
   let settings: Settings = loadSettings();
   sfx.enabled = settings.sound;
   zhMode.on = settings.zh;
+  zhMode.es = settings.es;
 
   // ---------------------------------------------------------------- piezas
   const sheetEl = $('sheet');
@@ -73,6 +77,8 @@ export function startGame(): void {
   const chatForm = $('chatForm');
   const chatLabel = $('chatLabel');
   const district = $('district');
+  const pTabs = $('pTabs');
+  let tabsKey = '';
   const dAgents = $('dAgents');
   const dSubs = $('dSubs');
   const dAgentsTitle = $('dAgentsTitle');
@@ -173,7 +179,7 @@ export function startGame(): void {
       box.clear();
       return;
     }
-    const name = a.name;
+    const name = nameOf(a);
     closeDialogue = openDialogue(agentId, {
       init: (entries) => {
         const lines = entries.map((e) => toLine(e, name));
@@ -283,7 +289,7 @@ export function startGame(): void {
     if (a.demo) return narr(`(demo) Habrías elegido «${what}». Los agentes de la demo no reciben teclas.`, `（演示）你选择了「${what}」。演示中的智能体不会接收按键。`);
     if (!a.ptyId) return;
     void sendToPty(a.ptyId, keys);
-    narr(`Respuesta enviada a ${a.name}: ${what}`, `已向 ${a.name} 发送回复：${what}`);
+    narr(`Respuesta enviada a ${nameOf(a)}: ${what}`, `已向 ${nameOf(a)} 发送回复：${what}`);
     // Pasado un momento se vuelve a mirar: puede que Claude Code haga otra pregunta seguida.
     window.setTimeout(syncDecision, 1600);
   }
@@ -291,9 +297,9 @@ export function startGame(): void {
   /** Contenido de la ventana para un agente que espera: la pregunta y las opciones tal como las dibuja Claude Code. */
   function waitContent(a: AgentInfo): DecisionContent {
     const p = a.ptyId ? screenPrompt : undefined;
-    const kicker = `${a.name} · DECISIÓN 决定`;
-    const title = a.waitingFor ? a.waitingFor.charAt(0).toUpperCase() + a.waitingFor.slice(1) : `${a.name} te necesita`;
-    const terminal: Choice = { label: 'RESPONDER EN LA TERMINAL', labelZh: '在终端中回复', detail: 'Abre su Claude Code real para contestar a mano (por ejemplo, para escribir otra respuesta).', run: () => openTermFor(a.ptyId!, a.name) };
+    const kicker = `${nameOf(a)} · DECISIÓN 决定`;
+    const title = a.waitingFor ? a.waitingFor.charAt(0).toUpperCase() + a.waitingFor.slice(1) : `${nameOf(a)} te necesita`;
+    const terminal: Choice = { label: 'RESPONDER EN LA TERMINAL', labelZh: '在终端中回复', detail: 'Abre su Claude Code real para contestar a mano (por ejemplo, para escribir otra respuesta).', run: () => openTermFor(a.ptyId!, nameOf(a)) };
     const later: Choice = { label: 'DECIDIR DESPUÉS', labelZh: '稍后决定', detail: 'Cierra esta ventana; la decisión queda pendiente en ACCIONES.', run: () => dismissWait(a) };
     if (a.demo) {
       return {
@@ -314,8 +320,8 @@ export function startGame(): void {
         kicker,
         title,
         note: both(
-          `${a.name} corre en otro terminal: desde aquí solo puedo responderle si la ASUMO (cierro esa sesión y la retomo aquí con la conversación intacta). También puedes contestar en su terminal.`,
-          `${a.name} 正在另一个终端中运行：只有接管后（关闭那边的会话并在此恢复，对话保留）我才能在这里回复。你也可以在它的终端中回复。`,
+          `${nameOf(a)} corre en otro terminal: desde aquí solo puedo responderle si la ASUMO (cierro esa sesión y la retomo aquí con la conversación intacta). También puedes contestar en su terminal.`,
+          `${nameOf(a)} 正在另一个终端中运行：只有接管后（关闭那边的会话并在此恢复，对话保留）我才能在这里回复。你也可以在它的终端中回复。`,
         ),
         choices: [
           { label: 'ASUMIR Y RESPONDER', labelZh: '接管并回复', key: '1', tone: 'primary', detail: 'Te pediré confirmación antes de cerrar nada.', run: () => askTakeover(a, 'responderle', '回复它') },
@@ -358,7 +364,7 @@ export function startGame(): void {
   function dismissWait(a: AgentInfo): void {
     dismissedWait.add(a.id);
     sfx.back();
-    setHint(`${a.name} sigue esperando: la decisión está en ACCIONES.`, `${a.name} 仍在等待：决定在「操作」中。`);
+    setHint(`${nameOf(a)} sigue esperando: la decisión está en ACCIONES.`, `${nameOf(a)} 仍在等待：决定在「操作」中。`);
     refresh();
   }
 
@@ -447,7 +453,7 @@ export function startGame(): void {
   function askTakeover(a: AgentInfo, why: string, whyZh: string, send?: string): void {
     if (a.demo) return narr('Este agente es de la demo: es una ilusión, no se puede controlar. (¡Pero el estilo es real!)', '此智能体来自演示：只是幻象，无法控制。（但风格是真的！）');
     if (!ptyOk()) return;
-    ask(both(`${a.name} corre en otro terminal. Para ${why} debo ASUMIR el control: cerraré esa sesión y la retomaré aquí con --resume. La conversación se conserva. ¿Procedo?`, `${a.name} 正在另一个终端中运行。要${whyZh}，我必须接管：将关闭该会话，并用 --resume 在此恢复。对话会保留。是否继续？`), async () => {
+    ask(both(`${nameOf(a)} corre en otro terminal. Para ${why} debo ASUMIR el control: cerraré esa sesión y la retomaré aquí con --resume. La conversación se conserva. ¿Procedo?`, `${nameOf(a)} 正在另一个终端中运行。要${whyZh}，我必须接管：将关闭该会话，并用 --resume 在此恢复。对话会保留。是否继续？`), async () => {
       try {
         const info = await api.post<PtyInfo>(`/api/agents/${enc(a.id)}/takeover`);
         sfx.ok();
@@ -456,11 +462,11 @@ export function startGame(): void {
           // llega ~3 s antes de eso) y solo entonces escribe el mensaje. La petición queda abierta hasta entregarlo.
           chat.value = '';
           growChat();
-          narr(`Sesión de ${a.name} retomada aquí. Enviaré tu mensaje en cuanto Claude Code esté listo (unos segundos).`, `${a.name} 的会话已在此恢复。Claude Code 就绪后（几秒内）我会发送你的消息。`);
+          narr(`Sesión de ${nameOf(a)} retomada aquí. Enviaré tu mensaje en cuanto Claude Code esté listo (unos segundos).`, `${nameOf(a)} 的会话已在此恢复。Claude Code 就绪后（几秒内）我会发送你的消息。`);
           try {
             await api.post(`/api/pty/${enc(info.id)}/send`, { text: send });
             sfx.ok();
-            narr(`Mensaje enviado a ${a.name}.`, `消息已发送给 ${a.name}。`);
+            narr(`Mensaje enviado a ${nameOf(a)}.`, `消息已发送给 ${nameOf(a)}。`);
           } catch (e) {
             // Nada se pierde: el texto vuelve al campo (si no escribiste otra cosa mientras tanto).
             if (!chat.value) {
@@ -468,10 +474,10 @@ export function startGame(): void {
               growChat();
             }
             const why = e instanceof Error ? e.message : String(e);
-            narr(`No pude entregar el mensaje a ${a.name}: ${why}. Lo dejé en el campo para que lo reenvíes.`, `无法把消息发送给 ${a.name}：${why}。我已把它放回输入框，请重新发送。`, true);
+            narr(`No pude entregar el mensaje a ${nameOf(a)}: ${why}. Lo dejé en el campo para que lo reenvíes.`, `无法把消息发送给 ${nameOf(a)}：${why}。我已把它放回输入框，请重新发送。`, true);
             sfx.error();
           }
-        } else openTermFor(info.id, a.name);
+        } else openTermFor(info.id, nameOf(a));
       } catch (e) {
         fail(e);
       }
@@ -480,7 +486,7 @@ export function startGame(): void {
 
   function openTerm(): void {
     const a = curAgent();
-    if (a?.ptyId) return openTermFor(a.ptyId, a.name);
+    if (a?.ptyId) return openTermFor(a.ptyId, nameOf(a));
     // Terminales que ATALAYA ya abrió (por ejemplo, una sesión nueva que aún espera confirmar la carpeta).
     if (snap()?.pty.terminals.length) {
       enter('terms');
@@ -536,7 +542,7 @@ export function startGame(): void {
       if (document.activeElement === chat) chat.blur();
       return;
     }
-    chatLabel.textContent = T(`ESCRÍBELE A ${a!.name} · 向 ${a!.name} 发送消息`);
+    chatLabel.textContent = T(`ESCRÍBELE A ${nameOf(a!)} · 向 ${nameOf(a!)} 发送消息`);
     chat.placeholder = T('mensaje · 消息');
   }
 
@@ -565,12 +571,12 @@ export function startGame(): void {
   function startTalk(a: AgentInfo): void {
     if (a.demo) return narr('(demo) Los agentes de la demo no escuchan. Abre una sesión real con NUEVA SESIÓN.', '（演示）演示中的智能体不会回应。请用「新建会话」打开真实会话。');
     if (!a.ptyId) return askTakeover(a, 'hablarle desde aquí', '在此与它对话');
-    showInput('TÚ ›', `mensaje para ${a.name} — Enter envía, Esc cancela · 发给 ${a.name}，回车发送，Esc 取消`, '', {
+    showInput('TÚ ›', `mensaje para ${nameOf(a)} — Enter envía, Esc cancela · 发给 ${nameOf(a)}，回车发送，Esc 取消`, '', {
       submit: (v) => {
         hideInput();
         if (v.trim()) void sendKeys(a, v.trim(), true);
         sfx.ok();
-        box.setInstant({ who: WHO_ZH.SISTEMA as string, kind: 'narr', text: v.trim() ? both(`Mensaje enviado a ${a.name}.`, `消息已发送给 ${a.name}。`) : both('Mensaje vacío: no envié nada.', '消息为空：未发送任何内容。') });
+        box.setInstant({ who: WHO_ZH.SISTEMA as string, kind: 'narr', text: v.trim() ? both(`Mensaje enviado a ${nameOf(a)}.`, `消息已发送给 ${nameOf(a)}。`) : both('Mensaje vacío: no envié nada.', '消息为空：未发送任何内容。') });
       },
       cancel: () => {
         hideInput();
@@ -603,7 +609,7 @@ export function startGame(): void {
           item('AGENTES', '智能体', 'Los agentes que tienes definidos (revisor, especialista…): ver su ficha, invocarlos o crear uno.', () => enter('roster')),
           item('NUEVA SESIÓN', '新建', 'Abre Claude Code en una carpeta, o retoma una conversación anterior.', () => enter('launch')),
           item('AJUSTES', '设置', 'Sonido, tema claro/oscuro, avance automático y registro.', () => enter('system')),
-          ...(a ? [item('ACCIONES DEL AGENTE', a.status === 'waiting' ? '!' : '操作', a.status === 'waiting' ? `${a.name} espera tu decisión: ver la pregunta y elegir.` : `Terminal, asumir o apagar a ${a.name}.`, () => (a.status === 'waiting' ? reopenWait(a) : enter('agent')), { alert: a.status === 'waiting', hintZh: a.status === 'waiting' ? `${a.name} 正在等待你的决定：查看问题并选择。` : `终端、接管或关闭 ${a.name}。` })] : []),
+          ...(a ? [item('ACCIONES DEL AGENTE', a.status === 'waiting' ? '!' : '操作', a.status === 'waiting' ? `${nameOf(a)} espera tu decisión: ver la pregunta y elegir.` : `Terminal, asumir o apagar a ${nameOf(a)}.`, () => (a.status === 'waiting' ? reopenWait(a) : enter('agent')), { alert: a.status === 'waiting', hintZh: a.status === 'waiting' ? `${nameOf(a)} 正在等待你的决定：查看问题并选择。` : `终端、接管或关闭 ${nameOf(a)}。` })] : []),
         ];
       case 'move': {
         const locs = s?.locations ?? [];
@@ -630,7 +636,7 @@ export function startGame(): void {
       case 'talk':
         return [
           ...agentsHere().slice(0, 6).map((x) =>
-            item(short(x.name, 24), x.status === 'waiting' ? '!' : x.status === 'working' ? '…' : '', `${x.title ?? x.cwd} — ${STATUS_TEXT[x.status]}`, () => {
+            item(short(nameOf(x), 24), x.status === 'waiting' ? '!' : x.status === 'working' ? '…' : '', `${x.title ? `${x.name} · ` : ''}${x.cwd} — ${STATUS_TEXT[x.status]}`, () => {
               selectAgent(x.id);
               enter('root');
               startTalk(x);
@@ -648,17 +654,17 @@ export function startGame(): void {
           }, { alert: true, labelZh: '决定', hintZh: '查看智能体的问题并选择一个选项。' }));
         }
         out.push(a.ptyId ? item('TERMINAL', '终端', 'Abrir su terminal real', openTerm) : item('ASUMIR', '接管', 'Cerrar la sesión externa y retomarla aquí', () => askTakeover(a, 'controlarlo', '控制它')));
-        out.push(item('APAGAR', '关闭', `Cerrar la sesión de ${a.name}`, () => {
+        out.push(item('APAGAR', '关闭', `Cerrar la sesión de ${nameOf(a)}`, () => {
           if (a.demo) return narr('Es un agente de demostración: no hay nada que apagar.', '这是演示智能体：无需关闭。');
-          ask(both(`¿Apago la sesión de ${a.name}? El proceso de Claude Code se cerrará (la conversación queda guardada y se puede RETOMAR).`, `要关闭 ${a.name} 的会话吗？Claude Code 进程将结束（对话已保存，之后可以恢复）。`), async () => {
+          ask(both(`¿Apago la sesión de ${nameOf(a)}? El proceso de Claude Code se cerrará (la conversación queda guardada y se puede RETOMAR).`, `要关闭 ${nameOf(a)} 的会话吗？Claude Code 进程将结束（对话已保存，之后可以恢复）。`), async () => {
             try {
               await api.post(`/api/agents/${enc(a.id)}/stop`);
-              narr(`${a.name} se desconecta.`, `${a.name} 已断开。`);
+              narr(`${nameOf(a)} se desconecta.`, `${nameOf(a)} 已断开。`);
             } catch (e) {
               fail(e);
             }
           });
-        }, { hintZh: `关闭 ${a.name} 的会话。` }));
+        }, { hintZh: `关闭 ${nameOf(a)} 的会话。` }));
         out.push(back());
         return out;
       }
@@ -666,13 +672,13 @@ export function startGame(): void {
         const terms = [...(s?.pty.terminals ?? [])].reverse().slice(0, 5);
         const list = terms.map((t) => {
           const ag = s!.agents.find((x) => x.id === t.agentId);
-          const label = ag?.name ?? short(baseName(t.cwd), 24);
+          const label = ag ? short(nameOf(ag), 24) : short(baseName(t.cwd), 24);
           return item(label, t.exitedAt !== undefined ? 'fin' : '终端', `${t.cwd}${t.resumed ? ' (retomada)' : ''}${ag ? '' : ' — arrancando'}`, () => {
             enter('root');
-            openTermFor(t.id, ag?.name ?? baseName(t.cwd));
+            openTermFor(t.id, ag ? nameOf(ag) : baseName(t.cwd));
           });
         });
-        if (a && !a.ptyId && !a.demo) list.push(item('ASUMIR', '接管', `Controlar a ${a.name} desde aquí`, () => askTakeover(a, 'abrir su terminal', '打开它的终端'), { hintZh: `在此控制 ${a.name}。` }));
+        if (a && !a.ptyId && !a.demo) list.push(item('ASUMIR', '接管', `Controlar a ${nameOf(a)} desde aquí`, () => askTakeover(a, 'abrir su terminal', '打开它的终端'), { hintZh: `在此控制 ${nameOf(a)}。` }));
         list.push(back());
         return list;
       }
@@ -760,6 +766,7 @@ export function startGame(): void {
           item('SONIDO', onoff(settings.sound), 'Sonidos de teclado mecánico, sintetizados', () => toggle('sound')),
           item('AUTO', onoff(settings.auto), 'El diálogo avanza solo', () => toggle('auto')),
           item('CHINO', onoff(settings.zh), 'Anotaciones en chino bajo los textos', () => toggle('zh')),
+          item('ESPAÑOL', onoff(settings.es), 'Textos en español; si lo apagas queda el chino', () => toggle('es')),
           item('TEMA', '主题', `Tema: ${themeName(currentThemeId())} (clic para el siguiente)`, cycleTheme, { hintZh: `主题：${themeNameZh(currentThemeId())}（点击切换到下一个）` }),
           item('REGISTRO', '日志', 'Toda la conversación del agente (tecla L)', () => {
             enter('root');
@@ -812,12 +819,12 @@ export function startGame(): void {
     const zh = document.createElement('span');
     zh.lang = 'zh';
     zh.textContent = info.zh;
-    menuTitle.replaceChildren(`${info.title} `, zh);
+    menuTitle.replaceChildren(esSpan(info.title), ' ', zh);
     const z = document.createElement('span');
     z.className = 'z';
     z.lang = 'zh';
     z.textContent = info.leadZh;
-    menuLead.replaceChildren(info.lead, z);
+    menuLead.replaceChildren(esSpan(info.lead), z);
   }
 
   function setMenu(cursor = 0): void {
@@ -954,10 +961,13 @@ export function startGame(): void {
 
   function toggle(key: keyof Settings): void {
     settings = { ...settings, [key]: !settings[key] };
+    // Nunca los dos idiomas apagados: apagar uno cuando el otro ya lo estaba enciende el otro (cambia de idioma).
+    if (key === 'zh' && !settings.zh && !settings.es) settings.es = true;
+    if (key === 'es' && !settings.es && !settings.zh) settings.zh = true;
     saveSettings(settings);
     sfx.enabled = settings.sound;
     box.auto = settings.auto;
-    if (key === 'zh') applyZh();
+    if (key === 'zh' || key === 'es') applyZh();
     if (key === 'subs') {
       applyPanels();
       sfx.ok();
@@ -993,16 +1003,26 @@ export function startGame(): void {
   }
 
   /**
-   * Aplica el interruptor del chino. El CSS oculta lo marcado (`data-zh`); lo compuesto en cadenas se repinta aquí.
-   * El hanzi del nombre de ATALAYA y de los agentes no se toca. Los mensajes ya escritos en el diálogo se quedan como están.
+   * Aplica los interruptores de idioma (chino y español). El CSS oculta lo marcado (`data-zh`, `data-es`); lo compuesto en
+   * cadenas se repinta aquí. El hanzi del nombre de ATALAYA y de los agentes no se toca. Los mensajes ya escritos en el
+   * diálogo se quedan como están.
    */
   function applyZh(announce = true): void {
     zhMode.on = settings.zh;
+    zhMode.es = settings.es;
     const apply = (): void => {
       document.documentElement.dataset.zh = settings.zh ? 'on' : 'off';
-      const nav = $('navZh');
-      nav.textContent = `CHINO · ${settings.zh ? 'SÍ' : 'NO'}`;
-      nav.setAttribute('aria-pressed', String(settings.zh));
+      document.documentElement.dataset.es = settings.es ? 'on' : 'off';
+      // El menú IDIOMA se escribe siempre en los dos idiomas (`.hz`): si no, quien apagó uno no sabría volver.
+      const langRow = (id: string, es: string, zh: string, on: boolean): void => {
+        const b = $(id);
+        const z = dEl('span', 'hz', zh);
+        z.lang = 'zh';
+        b.replaceChildren(`${es} `, z, ` · ${on ? 'SÍ 是' : 'NO 否'}`);
+        b.setAttribute('aria-checked', String(on));
+      };
+      langRow('navZh', 'CHINO', '中文', settings.zh);
+      langRow('navEs', 'ESPAÑOL', '西班牙语', settings.es);
       // Tooltips estáticos del HTML: se guarda el texto completo la primera vez y se muestra con o sin chino.
       for (const el of document.querySelectorAll<HTMLElement>('[title]:not(#heroZh)')) {
         el.dataset.tz ??= el.title;
@@ -1017,7 +1037,10 @@ export function startGame(): void {
     else apply();
     if (!announce) return;
     sfx.ok();
-    narr(settings.zh ? 'Anotaciones en chino activadas.' : 'Anotaciones en chino desactivadas.', settings.zh ? '已开启中文注释。' : undefined);
+    narr(
+      !settings.es ? 'Interfaz solo en chino.' : settings.zh ? 'Español con anotaciones en chino.' : 'Interfaz solo en español.',
+      !settings.es ? '界面仅显示中文。' : settings.zh ? '西班牙语并附中文注释。' : undefined,
+    );
   }
 
   /** Pasa al siguiente tema (Auto → Claro → Oscuro) y lo anuncia; lo usan el botón de la cabecera y el menú SISTEMA. */
@@ -1072,7 +1095,8 @@ export function startGame(): void {
   };
   /** Nota de una línea en español con su chino debajo. */
   const dNote = (es: string, zh: string): HTMLElement => {
-    const li = dEl('li', 'dnote', es);
+    const li = dEl('li', 'dnote');
+    li.append(esSpan(es));
     const z = dEl('span', 'z', zh);
     z.lang = 'zh';
     li.append(z);
@@ -1081,21 +1105,22 @@ export function startGame(): void {
   const sectionTitle = (el: HTMLElement, text: string, zh: string): void => {
     const z = dEl('span', undefined, zh);
     z.lang = 'zh';
-    el.replaceChildren(`${text} `, z);
+    el.replaceChildren(esSpan(text), ' ', z);
   };
 
   /** Fila común: hanzi a la izquierda; nombre, qué hace y datos a la derecha. */
-  function dRow(name: string, kicker: string | undefined, what: string, meta: string, on: boolean, click: () => void, metaZh = ''): HTMLElement {
+  function dRow(name: string, kicker: string | undefined, what: string, meta: string, on: boolean, click: () => void, metaZh = '', zhOf = name): HTMLElement {
     const li = dEl('li');
     const b = dEl('button', `drow${on ? ' on' : ''}`);
     b.type = 'button';
-    const dz = dEl('span', 'dz hz', hanzi(name).text);
+    const dz = dEl('span', 'dz hz', hanzi(zhOf).text);
     dz.lang = 'zh';
     const body = dEl('span', 'db');
     const dn = dEl('span', 'dn', name);
     if (kicker) dn.append(dEl('small', undefined, kicker));
-    const dm = dEl('span', 'dm', meta);
+    const dm = dEl('span', 'dm', metaZh ? undefined : meta);
     if (metaZh) {
+      dm.append(esSpan(meta));
       const z = dEl('span', 'z', metaZh);
       z.lang = 'zh';
       dm.append(z);
@@ -1106,6 +1131,49 @@ export function startGame(): void {
     li.append(b);
     return li;
   }
+
+  /** Pestañas de proyectos: nombre y número de agentes de cada uno. Solo se reconstruyen si cambia algo. */
+  function paintTabs(): void {
+    const s = snap();
+    const tabs = s ? projectTabs(s.locations, s.agents) : [];
+    setShown(pTabs, tabs.length > 0);
+    const key = JSON.stringify([selLoc, tabs, zhMode.on]);
+    if (key === tabsKey) return;
+    tabsKey = key;
+    pTabs.replaceChildren(...tabs.map((t) => {
+      const b = dEl('button', `ptab${t.id === selLoc ? ' on' : ''}${t.waiting ? ' wait' : ''}`);
+      b.type = 'button';
+      b.setAttribute('role', 'tab');
+      b.setAttribute('aria-selected', String(t.id === selLoc));
+      b.tabIndex = t.id === selLoc ? 0 : -1;
+      b.dataset.id = t.id;
+      const state = [`${t.count} agente${t.count === 1 ? '' : 's'}`, t.working ? `${t.working} trabajando` : '', t.waiting ? `${t.waiting} te necesita${t.waiting === 1 ? '' : 'n'}` : ''].filter(Boolean).join(' · ');
+      b.title = T(`${t.cwd} — ${state} · ${t.count} 个智能体`);
+      b.append(dEl('span', 'pn', t.label), dEl('span', 'pc', String(t.count)));
+      if (t.waiting) b.append(dEl('span', 'pw', '!'));
+      b.addEventListener('click', () => {
+        if (t.id === selLoc) return;
+        selectLocation(t.id, false);
+        sfx.move();
+      });
+      return b;
+    }));
+  }
+
+  // Flechas entre pestañas (patrón de tablist): mueven el foco y cambian de proyecto.
+  pTabs.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && e.key !== 'Home' && e.key !== 'End') return;
+    e.preventDefault();
+    e.stopPropagation();
+    const all = [...pTabs.querySelectorAll<HTMLButtonElement>('.ptab')];
+    const i = all.findIndex((b) => b === document.activeElement);
+    const j = e.key === 'Home' ? 0 : e.key === 'End' ? all.length - 1 : (i + (e.key === 'ArrowRight' ? 1 : -1) + all.length) % all.length;
+    const id = all[j]?.dataset.id;
+    if (!id) return;
+    selectLocation(id, false);
+    sfx.move();
+    pTabs.querySelector<HTMLButtonElement>(`.ptab[data-id="${CSS.escape(id)}"]`)?.focus();
+  });
 
   /** Agentes que corren en el proyecto y subagentes definidos para él (más los de usuario). Solo se reconstruye si cambia algo. */
   function paintDistrict(): void {
@@ -1126,14 +1194,15 @@ export function startGame(): void {
 
     sectionTitle(dAgentsTitle, `AGENTES ACTIVOS · ${here.length}`, '运行中的智能体');
     const rows: HTMLElement[] = here.map((a) => {
-      const what = T(a.status === 'waiting' && a.waitingFor ? `Espera tu respuesta: ${a.waitingFor} · 等待你的回复` : (a.title ?? 'Sesión sin nombre todavía · 尚未命名的会话'));
+      // Con título, el alias pasa a ser el antetítulo y debajo va la carpeta; sin título, el alias es el nombre.
+      const what = T(a.status === 'waiting' && a.waitingFor ? `Espera tu respuesta: ${a.waitingFor} · 等待你的回复` : a.title ? a.cwd : 'Conversación sin nombre todavía · 尚未命名的对话');
       const meta = [STATUS_TEXT[a.status], ago(a.updatedAt), a.ptyId ? 'controlado desde aquí' : 'terminal externo', a.role ? `rol: ${a.role}` : ''].filter(Boolean).join(' · ');
       const metaZh = [STATUS_ZH[a.status], agoZh(a.updatedAt), a.ptyId ? '由此处控制' : '外部终端', a.role ? `角色：${a.role}` : ''].filter(Boolean).join(' · ');
-      return dRow(a.name, undefined, what, meta, a.id === selAgent, () => {
+      return dRow(nameOf(a), a.title ? a.name : undefined, what, meta, a.id === selAgent, () => {
         selectAgent(a.id);
         sfx.move();
         $('dialogue').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-      }, metaZh);
+      }, metaZh, a.name);
     });
     if (!rows.length) rows.push(dNote('Nadie está trabajando aquí ahora. Abre una sesión con NUEVA SESIÓN.', '这里目前没有智能体在工作。请用「新建会话」开启一个。'));
     dAgents.replaceChildren(...rows);
@@ -1182,9 +1251,10 @@ export function startGame(): void {
     const a = curAgent();
     const n = agentsHere().length;
     // Donde otras interfaces pondrían un retrato, el agente se identifica por su nombre en hanzi.
+    // El hanzi sale del alias (estable): renombrar la conversación no le cambia la identidad al agente.
     const zh = a ? hanzi(a.name) : { text: '瞭望', exact: true };
     // El nombre y el hanzi reaparecen con un deslizamiento suave solo cuando cambian (otro agente, otro proyecto).
-    const newName = a?.name ?? 'ATALAYA';
+    const newName = a ? short(nameOf(a), 60) : 'ATALAYA';
     if (heroName.textContent !== newName) {
       heroName.textContent = newName;
       swapIn(heroName);
@@ -1199,6 +1269,7 @@ export function startGame(): void {
     place.textContent = T(loc ? `${loc.name} · ${n} agente${n === 1 ? '' : 's'} · ${n} 个智能体` : 'sin señal · 无信号');
     tagEl.replaceChildren(place);
     refreshChat();
+    paintTabs();
     paintDistrict();
     // línea de estado bajo la cabecera
     if (!s || lastLink === 'offline') {
@@ -1225,7 +1296,7 @@ export function startGame(): void {
     sfx.alert();
     const loc = snap()?.locations.find((l) => l.id === a.location);
     setShown(toastEl, true, 'toast');
-    toastEl.textContent = T(`▲ ${a.name} (${loc?.name ?? '?'}) te necesita · 需要你`);
+    toastEl.textContent = T(`▲ ${nameOf(a)} (${loc?.name ?? '?'}) te necesita · 需要你`);
     toastEl.onclick = () => {
       setShown(toastEl, false, 'toast');
       if (selLoc !== a.location) selectLocation(a.location, false);
@@ -1235,7 +1306,7 @@ export function startGame(): void {
     window.setTimeout(() => {
       setShown(toastEl, false, 'toast');
     }, 9000);
-    if (a.id === selAgent) narr(`▲ ${a.name} necesita tu atención${a.waitingFor ? `: ${a.waitingFor}` : '.'}`, `${a.name} 需要你的关注${a.waitingFor ? `：${a.waitingFor}` : '。'}`);
+    if (a.id === selAgent) narr(`▲ ${nameOf(a)} necesita tu atención${a.waitingFor ? `: ${a.waitingFor}` : '.'}`, `${nameOf(a)} 需要你的关注${a.waitingFor ? `：${a.waitingFor}` : '。'}`);
     if (document.hidden && titleBlink === undefined) {
       let on = false;
       titleBlink = window.setInterval(() => {
@@ -1415,6 +1486,34 @@ export function startGame(): void {
   $('navLog').addEventListener('click', () => backlog.toggle());
   $('navTheme').addEventListener('click', cycleTheme);
   $('navZh').addEventListener('click', () => toggle('zh'));
+  $('navEs').addEventListener('click', () => toggle('es'));
+  // IDIOMA se despliega al pasar el ratón (CSS); el clic lo deja abierto para pantallas táctiles y teclado.
+  const navLang = $('navLang');
+  const navLangBtn = $('navLangBtn');
+  const setLangOpen = (open: boolean): void => {
+    navLang.classList.toggle('open', open);
+    navLangBtn.setAttribute('aria-expanded', String(open));
+  };
+  navLangBtn.addEventListener('click', () => setLangOpen(!navLang.classList.contains('open')));
+  document.addEventListener('click', (e) => {
+    if (!navLang.contains(e.target as Node)) setLangOpen(false);
+  });
+  navLang.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    e.stopPropagation();
+    setLangOpen(false);
+    navLangBtn.focus();
+  });
+
+  // Alt+Q en cualquier parte abre la terminal del agente seleccionado (como el botón bajo el clip). Se escucha en
+  // captura y se registra antes que el de la terminal: con la terminal abierta no hace nada y es ella quien se cierra.
+  document.addEventListener('keydown', (e) => {
+    if (!e.altKey || e.ctrlKey || e.metaKey || (e.key.toLowerCase() !== 'q' && e.code !== 'KeyQ')) return;
+    if (term || forgeWin || decision?.isOpen) return;
+    e.preventDefault();
+    sfx.ok();
+    openTerm();
+  }, true);
   fab.addEventListener('click', () => {
     sfx.move();
     setActions(!actionsOpen);

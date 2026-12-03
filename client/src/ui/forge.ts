@@ -19,6 +19,7 @@ import {
 import type { AgentDef, AgentDefInput } from '../../../shared/types.ts';
 import { FORGE_TEMPLATES } from './forge-templates.ts';
 import { modalIn, modalOut } from './motion.ts';
+import { esSpan } from './zh.ts';
 
 /** Un `.md` de agente real pesa unos pocos KB; más de esto casi seguro no es lo que se buscaba (y evita leer archivos enormes). */
 const MAX_FILE = 200_000;
@@ -75,7 +76,7 @@ const h = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: s
 /** Texto en español con su anotación en chino (la oculta el interruptor CHINO). `block`: el chino va en una línea aparte. */
 const bi = (es: string, zh: string, block = false): HTMLElement => {
   const s = h('span');
-  s.append(es);
+  s.append(esSpan(es));
   const z = h('span', block ? 'z' : 'zi');
   z.lang = 'zh';
   z.textContent = block ? zh : ` ${zh}`;

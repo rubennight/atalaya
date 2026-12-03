@@ -55,6 +55,10 @@ a:hover { color: var(--fg); }
    nombres de agentes): ese se queda siempre. */
 :root[data-zh='off'] .z, :root[data-zh='off'] [lang='zh']:not(.hz) { display: none !important; }
 button { font: inherit; color: inherit; }
+/* Interruptor ESPAÑOL: apagado desaparece el español que tiene traducción (`.es`) y el chino pasa a ser el texto principal. */
+:root[data-es='off'] .es { display: none !important; }
+:root[data-es='off'] .z { margin-top: 0; opacity: 1; }
+:root[data-es='off'] .zi { opacity: 1; }
 [hidden] { display: none !important; }
 .meta { color: var(--muted); }
 /* Segunda línea en chino bajo un texto en español: hereda el color (así se invierte bien en filas activas) y se atenúa un poco. */
@@ -74,6 +78,22 @@ button { font: inherit; color: inherit; }
 .nav .logo { border-left: 0; border-right: 3px solid var(--fg); font-family: var(--f-cond); font-weight: 700; font-size: 22px; letter-spacing: 0; }
 .nav .logo span { font-weight: 900; font-size: 18px; color: var(--red); margin-left: 2px; }
 .nav .sp { flex: 1 1 40px; }
+/* IDIOMA: se despliega bajo la barra al pasar el ratón, al enfocarlo con el teclado o al pulsarlo (`.open`, táctil). */
+.nav .lang { position: relative; display: flex; }
+.nav .lang .hz { color: var(--red); }
+.lang-menu {
+  position: absolute; top: 100%; right: 0; z-index: 41; min-width: 100%; display: flex; flex-direction: column;
+  background: var(--bg); border: 3px solid var(--fg); border-radius: 0 0 var(--r) var(--r); overflow: hidden;
+  visibility: hidden; opacity: 0; transform: translateY(-6px);
+  transition: opacity var(--t-fast) var(--ease), transform var(--t-fast) var(--ease), visibility 0s var(--t-fast);
+}
+.nav .lang:hover .lang-menu, .nav .lang:focus-within .lang-menu, .nav .lang.open .lang-menu {
+  visibility: visible; opacity: 1; transform: none; transition: opacity var(--t-fast) var(--ease), transform var(--t-fast) var(--ease), visibility 0s;
+}
+.nav .lang-menu button { justify-content: space-between; min-height: 48px; border-left: 0; border-bottom: 1px solid var(--fg); white-space: nowrap; }
+.nav .lang-menu button:last-child { border-bottom: 0; }
+.nav .lang-menu button[aria-checked='false'] { color: var(--muted); }
+.nav button:hover .hz, .nav button:focus-visible .hz { color: var(--onblue); }
 .nav a:hover, .nav button:hover { background: var(--blue); color: var(--onblue); }
 .nav .logo:hover span { color: var(--onblue); }
 @media (max-width: 640px) {
@@ -130,6 +150,20 @@ button { font: inherit; color: inherit; }
 
 /* ---------------------------------------------------------------- proyecto actual: agentes y subagentes */
 
+/* Pestañas de proyectos: fila que se desplaza en horizontal si no caben. La activa se invierte (tinta sobre papel) y
+   se une a la regla de abajo; «!» rojo = algún agente de ese proyecto te necesita. */
+.ptabs { display: flex; gap: 6px; padding: 14px 0 0; overflow-x: auto; scrollbar-width: thin; border-bottom: 3px solid var(--fg); }
+.ptab { flex: none; display: inline-flex; align-items: center; gap: 10px; padding: 8px 14px; margin: 0; cursor: pointer; background: transparent; color: var(--fg); border: 3px solid var(--fg); border-bottom: 0; border-radius: var(--r-sm) var(--r-sm) 0 0; font: 700 16px/1.1 var(--f-cond); text-transform: uppercase; letter-spacing: .02em; transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
+.ptab .pc { min-width: 24px; padding: 2px 6px; border-radius: var(--r-sm); background: var(--fg); color: var(--bg); font: 600 12px/1.2 var(--f-mono); text-align: center; }
+.ptab .pw { font: 700 14px var(--f-mono); color: var(--red); animation: blink 1s steps(2) infinite; }
+.ptab.on { background: var(--fg); color: var(--bg); }
+.ptab.on .pc { background: var(--red); color: var(--bg); }
+.ptab:hover { background: var(--blue); color: var(--onblue); }
+.ptab:hover .pc { background: var(--onblue); color: var(--blue); }
+.ptab:hover .pw { color: var(--onblue); }
+.ptab:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .ptab .pw { animation: none; } }
+
 /* Dos columnas iguales; la de SUBAGENTES (derecha) se pliega a 0 con --subs-w. `container-type` da la unidad cqw: el
    contenido de la columna conserva su ancho mientras se pliega (recortado, sin que el texto se reacomode cuadro a cuadro). */
 .district { --subs-w: 50%; container-type: inline-size; display: grid; grid-template-columns: minmax(0, 1fr) var(--subs-w); border-bottom: 3px solid var(--fg); transition: --subs-w var(--t-panel) var(--ease); }
@@ -174,7 +208,7 @@ button { font: inherit; color: inherit; }
 .sec {
   margin: 0; padding: 22px 0 12px; display: flex; align-items: baseline; gap: 14px; font: 600 14px var(--f-mono); letter-spacing: .12em; color: var(--red); text-transform: uppercase;
 }
-.sec span { font-weight: 900; font-size: 20px; letter-spacing: .08em; }
+.sec span[lang='zh'] { font-weight: 900; font-size: 20px; letter-spacing: .08em; }
 
 /* Columna de la conversación: panel + campo de mensaje. */
 .col { min-width: 0; display: flex; flex-direction: column; }
@@ -289,7 +323,7 @@ button { font: inherit; color: inherit; }
   min-height: 56px; padding: 0 24px; border: 3px solid var(--fg); border-radius: var(--r); background: var(--fg); color: var(--bg);
   box-shadow: 4px 4px 0 var(--red); cursor: pointer; font: 600 14px var(--f-mono); letter-spacing: .08em; text-transform: uppercase;
 }
-.fab span { font-weight: 900; font-size: 18px; letter-spacing: .06em; color: var(--red); }
+.fab span[lang='zh'] { font-weight: 900; font-size: 18px; letter-spacing: .06em; color: var(--red); }
 .fab:hover, .fab[aria-expanded='true'] { background: var(--blue); border-color: var(--blue); color: var(--onblue); }
 .fab:hover span, .fab[aria-expanded='true'] span { color: var(--onblue); }
 /* Un agente espera una decisión: el botón lo avisa aunque el panel esté cerrado. */

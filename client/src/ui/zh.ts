@@ -7,7 +7,7 @@ export const LABEL_ZH: Record<string, string> = {
   'CAMBIAR PROYECTO': '切换项目', 'ESCRIBIR AL AGENTE': '对话', 'ABRIR TERMINAL': '终端', AGENTES: '智能体', 'NUEVA SESIÓN': '新建会话',
   AJUSTES: '设置', 'ACCIONES DEL AGENTE': '操作', VOLVER: '返回', 'MÁS': '更多', APROBAR: '批准', RECHAZAR: '拒绝', TERMINAL: '终端',
   ASUMIR: '接管', APAGAR: '关闭', CARPETA: '文件夹', RETOMAR: '恢复', CREAR: '创建', INVOCAR: '召唤', ABRIR: '打开', SONIDO: '声音',
-  AUTO: '自动', CHINO: '中文', TEMA: '主题', REGISTRO: '日志', ESTADO: '状态', 'SÍ': '是', NO: '否', CANCELAR: '取消', USUARIO: '用户', PROYECTO: '项目',
+  AUTO: '自动', CHINO: '中文', 'ESPAÑOL': '西班牙语', IDIOMA: '语言', TEMA: '主题', REGISTRO: '日志', ESTADO: '状态', 'SÍ': '是', NO: '否', CANCELAR: '取消', USUARIO: '用户', PROYECTO: '项目',
   HEREDAR: '继承', SONNET: '均衡', OPUS: '最强', HAIKU: '快速', TODAS: '全部', LECTURA: '只读', 'CÓDIGO': '代码', WEB: '网络', FORJAR: '锻造',
   '(vacío)': '（空）', '(nada)': '（无）',
 };
@@ -50,6 +50,7 @@ export const HINT_ZH: Record<string, string> = {
   'Confirmar': '确认。',
   'Cancelar': '取消。',
   'Anotaciones en chino bajo los textos': '在文本下方显示中文注释。',
+  'Textos en español; si lo apagas queda el chino': '西班牙语文本；关闭后只显示中文。',
 };
 
 export const STATUS_ES = { working: 'TRABAJANDO', idle: 'EN ESPERA', waiting: 'TE NECESITA', shell: 'ESPERA SHELL' } as const;
@@ -88,11 +89,12 @@ export const PROBLEM_ZH: Record<string, string> = {
 };
 
 /**
- * Interruptor de las anotaciones en chino (botón CHINO de la barra superior y ajuste CHINO). Apagado, desaparece todo el
- * chino de la interfaz salvo el hanzi del nombre de ATALAYA y los nombres de los agentes: esos no son anotaciones.
- * Lo marcado en el HTML (`.z`, `[lang=zh]`) lo oculta el CSS; lo que se compone en cadenas pasa por `T()` / `both()`.
+ * Interruptores de idioma (menú IDIOMA de la barra superior y ajustes CHINO / ESPAÑOL); nunca están los dos apagados.
+ * `on` — anotaciones en chino: apagado, desaparece todo el chino salvo el hanzi del nombre de ATALAYA y de los agentes
+ * (no son anotaciones). `es` — textos en español: apagado, todo lo que tiene traducción se ve solo en chino.
+ * Lo marcado en el HTML (`.z`, `[lang=zh]`, `.es`) lo oculta el CSS; lo que se compone en cadenas pasa por `T()` / `both()`.
  */
-export const zhMode = { on: true };
+export const zhMode = { on: true, es: true };
 
 const HAN = '\\p{Script=Han}\\u3000-\\u303f\\uff00-\\uffef';
 const FIRST_HAN = new RegExp(`[${HAN}]`, 'u');
@@ -117,8 +119,46 @@ export function removeZh(s: string): string {
   return s.split('\n').map(stripLine).filter((l) => l !== '').join('\n');
 }
 
-/** Texto bilingüe tal cual, o solo su parte en español si las anotaciones en chino están apagadas. */
-export const T = (s: string): string => (zhMode.on ? s : removeZh(s));
+/** Una línea bilingüe reducida a su parte china; `null` si la línea no tiene chino. */
+function onlyZhLine(line: string): string | null {
+  const i = line.search(FIRST_HAN);
+  if (i < 0) return null;
+  const before = line.slice(0, i);
+  // «texto · 中文» (con a lo sumo un número delante del chino, como «2 个»): se queda lo que sigue al separador.
+  let sep = -1;
+  let len = 0;
+  for (const s of SEPARATORS) {
+    const at = before.lastIndexOf(s);
+    if (at > sep) [sep, len] = [at, s.length];
+  }
+  if (sep >= 0 && before.length - sep <= 15) return line.slice(sep + len).trim();
+  // «TEMA 主题 ·»: la palabra española va pegada delante; se quita y se conserva el chino y lo que le sigue.
+  return line.slice(i).trim();
+}
 
-/** Pareja es/zh en un solo texto: el chino va en una segunda línea (y no va si está apagado). */
-export const both = (es: string, zh: string): string => (zhMode.on ? `${es}\n${zh}` : es);
+/**
+ * Quita el español de un texto bilingüe y deja el chino («es · zh», «ES 中文» o una segunda línea en chino). Lo que no
+ * tiene traducción se queda en español: mejor eso que un hueco.
+ */
+export function removeEs(s: string): string {
+  const zh = s.split('\n').map(onlyZhLine);
+  if (zh.every((l) => l === null)) return s;
+  return zh.filter((l): l is string => !!l).join('\n');
+}
+
+/** Texto bilingüe según los interruptores: completo, sin chino o sin español. */
+export const T = (s: string): string => (!zhMode.es ? removeEs(s) : zhMode.on ? s : removeZh(s));
+
+/** Pareja es/zh en un solo texto: el chino va en una segunda línea; solo una de las dos si la otra está apagada. */
+export const both = (es: string, zh: string): string => (!zhMode.es ? zh : zhMode.on ? `${es}\n${zh}` : es);
+
+/**
+ * Trozo en español que va junto a una anotación en chino, marcado con `.es` para que el CSS lo oculte cuando el español
+ * está apagado. Úsalo solo si al lado hay chino: si no, al apagarlo quedaría un hueco.
+ */
+export function esSpan(text: string): HTMLSpanElement {
+  const s = document.createElement('span');
+  s.className = 'es';
+  s.textContent = text;
+  return s;
+}

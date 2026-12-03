@@ -157,6 +157,9 @@ export class Menu {
       const isHan = HAN.test(tag);
       r.en.textContent = it.label;
       const zhLabel = it.labelZh ?? (isHan ? tag : '');
+      // Con traducción, el español se marca `.es` (lo oculta el interruptor ESPAÑOL); sin ella se queda siempre.
+      r.en.classList.toggle('es', !!zhLabel);
+      r.dEs.classList.toggle('es', !!it.hintZh);
       r.zh.textContent = zhLabel;
       r.zh.hidden = !zhLabel;
       r.dEs.textContent = it.hint ?? '';

@@ -4,7 +4,7 @@
 // Las teclas 1–9 eligen la opción con ese número; Esc (o la x) cierra sin decidir, y la decisión queda pendiente.
 // Texto siempre con textContent: el contenido viene de la pantalla de un agente y nunca se interpreta como HTML.
 import { modalIn, modalOut } from './motion.ts';
-import { T } from './zh.ts';
+import { T, esSpan } from './zh.ts';
 
 export interface Choice {
   label: string;
@@ -95,12 +95,12 @@ export function openDecision(content: DecisionContent, onDismiss: () => void): D
         b.type = 'button';
         const k = el('b', 'dc-k', ch.key ?? '·');
         const t = el('span', 'dc-t');
-        const label = el('span', 'dc-l', ch.label);
+        const label = el('span', 'dc-l');
         if (ch.labelZh) {
           const z = el('span', 'dc-zh', ch.labelZh);
           z.lang = 'zh';
-          label.append(' ', z);
-        }
+          label.append(esSpan(ch.label), ' ', z);
+        } else label.textContent = ch.label;
         t.append(label);
         if (ch.detail) t.append(el('span', 'dc-d', ch.detail));
         b.append(k, t);

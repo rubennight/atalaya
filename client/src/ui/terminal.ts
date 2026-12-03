@@ -21,9 +21,9 @@ export function openTerminal(opts: { ptyId: string; title: string; onClose: () =
   overlay.className = 'tmodal';
   overlay.innerHTML = `
     <div class="twin">
-      <div class="tbar"><span class="ttitle"></span><span class="tbtns"><button class="tbtn" data-act="theme" title="${T('Cambiar tema de la terminal · 切换终端主题')}" aria-haspopup="true">TEMA <span lang="zh">主题</span></button><div class="tmenu" hidden></div><button class="tbtn" data-act="help" title="${T('Atajos · 快捷键')}">?</button><button class="tbtn" data-act="close" title="${T('Cerrar ventana (Alt+Q) · 关闭窗口（Alt+Q）')}">x</button></span></div>
+      <div class="tbar"><span class="ttitle"></span><span class="tbtns"><button class="tbtn" data-act="theme" title="${T('Cambiar tema de la terminal · 切换终端主题')}" aria-haspopup="true"><span class="es">TEMA</span> <span lang="zh">主题</span></button><div class="tmenu" hidden></div><button class="tbtn" data-act="help" title="${T('Atajos · 快捷键')}">?</button><button class="tbtn" data-act="close" title="${T('Cerrar ventana (Alt+Q) · 关闭窗口（Alt+Q）')}">x</button></span></div>
       <div class="tbody"></div>
-      <div class="tfoot">Alt+Q: volver a ATALAYA · la sesión sigue viva · Esc, flechas y Ctrl+C van al agente · esquina: tamaño (doble clic: restablecer)<span class="z" lang="zh">Alt+Q：返回 ATALAYA · 会话仍在运行 · Esc、方向键和 Ctrl+C 会发送给智能体 · 拖动角落调整大小（双击还原）</span></div>
+      <div class="tfoot"><span class="es">Alt+Q: volver a ATALAYA · la sesión sigue viva · Esc, flechas y Ctrl+C van al agente · esquina: tamaño (doble clic: restablecer)</span><span class="z" lang="zh">Alt+Q：返回 ATALAYA · 会话仍在运行 · Esc、方向键和 Ctrl+C 会发送给智能体 · 拖动角落调整大小（双击还原）</span></div>
       <div class="tgrip" title="Arrastra para cambiar ancho y alto · doble clic: restablecer"></div>
     </div>`;
   (overlay.querySelector('.ttitle') as HTMLElement).textContent = opts.title;
