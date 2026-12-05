@@ -17,6 +17,8 @@ export interface Config {
   port: number;
   demo: boolean;
   allowedHosts: string[];
+  /** Redes IPv4 (CIDR) que cuentan como «este equipo». Vacío salvo en Docker (ATALAYA_TRUSTED_NETS). */
+  trustedNets: string[];
   accounts: Account[];
   claudeBin?: string;
   /** Raíz del proyecto (donde están client/, shared/ y node_modules/). */
@@ -85,6 +87,7 @@ export function loadConfig(argv: string[] = process.argv.slice(2), env: NodeJS.P
     port: Number.isInteger(port) && port > 0 && port < 65536 ? port : 4798,
     demo: argv.includes('--demo') || env.ATALAYA_DEMO === '1',
     allowedHosts: (env.ATALAYA_ALLOWED_HOSTS ?? '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean),
+    trustedNets: (env.ATALAYA_TRUSTED_NETS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
     accounts: discoverAccounts(env),
     claudeBin: env.ATALAYA_CLAUDE_BIN?.trim() || undefined,
     root: existsSync(join(root, 'client')) ? root : process.cwd(),

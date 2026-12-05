@@ -90,7 +90,7 @@ test('POST /api/agent-defs: unas instrucciones largas (incluso mayores que el to
   const cfgDir = join(dir, '.claude');
   mkdirSync(cfgDir);
   const accounts = [{ id: 'default', dir: cfgDir, isDefault: true }];
-  const config = { host: '127.0.0.1', port: 0, demo: false, allowedHosts: [], accounts, root: process.cwd() };
+  const config = { host: '127.0.0.1', port: 0, demo: false, allowedHosts: [], trustedNets: [], accounts, root: process.cwd() };
   const ptys = new PtyManager({ spawn: null, accounts: () => accounts, onChange: () => {} });
   const world = new World({ config, ptys, readRegistry: () => ({ ok: true, entries: [] }) });
   const server = createServer(createApp({ config, world, ptys }));

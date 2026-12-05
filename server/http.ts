@@ -53,6 +53,35 @@ export function isLoopbackAddress(addr: string | undefined): boolean {
   return a === '::1' || a.startsWith('127.');
 }
 
+/** Pasa una IPv4 (también `::ffff:a.b.c.d`) a entero; undefined si no es IPv4. */
+function ipv4ToInt(addr: string): number | undefined {
+  const a = addr.startsWith('::ffff:') ? addr.slice(7) : addr;
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(a);
+  if (!m) return undefined;
+  const parts = m.slice(1).map(Number);
+  if (parts.some((n) => n > 255)) return undefined;
+  return ((parts[0] << 24) | (parts[1] << 16) | (parts[2] << 8) | parts[3]) >>> 0;
+}
+
+/**
+ * ¿La dirección cae en alguna de las redes (`a.b.c.d` o `a.b.c.d/n`) que el usuario declaró de confianza?
+ * Existe solo para Docker: allí el navegador del anfitrión no llega por loopback sino desde la puerta de enlace de la red
+ * del contenedor. Una entrada mal escrita no concede nada (mejor un 403 que abrir la puerta por error).
+ */
+export function inTrustedNets(addr: string | undefined, nets: string[] = []): boolean {
+  if (!addr || !nets.length) return false;
+  const ip = ipv4ToInt(addr);
+  if (ip === undefined) return false;
+  return nets.some((net) => {
+    const [base, bitsRaw] = net.split('/');
+    const b = ipv4ToInt(base?.trim() ?? '');
+    const bits = bitsRaw === undefined ? 32 : Number(bitsRaw);
+    if (b === undefined || !Number.isInteger(bits) || bits < 8 || bits > 32) return false;
+    const mask = bits === 32 ? 0xffffffff : (~(0xffffffff >>> bits)) >>> 0;
+    return ((ip & mask) >>> 0) === ((b & mask) >>> 0);
+  });
+}
+
 /** Origin/Sec-Fetch-Site: rechaza pedidos disparados por otros sitios (CSRF). */
 export function sameOrigin(req: IncomingMessage): boolean {
   const host = String(req.headers.host ?? '').toLowerCase();
@@ -221,7 +250,8 @@ export function createApp(deps: AppDeps): (req: IncomingMessage, res: ServerResp
 
   /** Rutas que muestran conversaciones o controlan terminales: solo desde esta máquina. */
   const requireLocal = (req: IncomingMessage) => {
-    if (!isLoopbackAddress(req.socket.remoteAddress)) throw new HttpError(403, 'solo se puede usar desde este mismo equipo');
+    const addr = req.socket.remoteAddress;
+    if (!isLoopbackAddress(addr) && !inTrustedNets(addr, config.trustedNets)) throw new HttpError(403, 'solo se puede usar desde este mismo equipo');
     if (!sameOrigin(req)) throw new HttpError(403, 'origen no permitido');
   };
 

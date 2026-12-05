@@ -1,0 +1,39 @@
+# docker compose up --build  →  http://localhost:4798
+#
+# Seguridad: el puerto se publica SOLO en 127.0.0.1 del anfitrión. Quien abre un terminal en ATALAYA ejecuta comandos
+# dentro del contenedor (y en todo lo que montes en /workspace), así que no lo cambies a 0.0.0.0.
+services:
+  atalaya:
+    build:
+      context: .
+      args:
+        CLAUDE_CODE_VERSION: ${CLAUDE_CODE_VERSION:-latest}
+    image: atalaya:local
+    container_name: atalaya
+    restart: unless-stopped
+    init: false # la imagen ya usa tini
+    ports:
+      - "127.0.0.1:${ATALAYA_PORT:-4798}:4798"
+    environment:
+      ATALAYA_DEMO: ${ATALAYA_DEMO:-0}
+      # El navegador del anfitrión no llega por loopback sino desde la puerta de enlace de la red `atalaya`
+      # (subred fija, abajo). Solo esa dirección cuenta como «este equipo» para terminal, historial y control.
+      ATALAYA_TRUSTED_NETS: ${ATALAYA_TRUSTED_NETS:-172.31.47.1}
+      ATALAYA_ALLOWED_HOSTS: ${ATALAYA_ALLOWED_HOSTS:-}
+    volumes:
+      # Credenciales, sesiones y transcripts de Claude Code del contenedor (inicia sesión una vez con /login).
+      - claude-config:/home/node/.claude
+      # Carpetas de proyecto con las que trabajarán los agentes. En NUEVA SESIÓN escribe rutas bajo /workspace.
+      - ${ATALAYA_WORKSPACE:-./workspace}:/workspace
+    networks:
+      - atalaya
+
+networks:
+  atalaya:
+    ipam:
+      config:
+        - subnet: 172.31.47.0/24
+          gateway: 172.31.47.1
+
+volumes:
+  claude-config:

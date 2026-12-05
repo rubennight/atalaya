@@ -6,7 +6,7 @@ import { PtyManager, type PtyProcess, type SpawnPty } from '../server/pty.ts';
 import { World, locationKey } from '../server/world.ts';
 import { CALLSIGNS, baseName, pickCallsign } from '../shared/names.ts';
 
-const config: Config = { host: '127.0.0.1', port: 0, demo: false, allowedHosts: [], accounts: [{ id: 'default', dir: '/c', isDefault: true }], root: '.' };
+const config: Config = { host: '127.0.0.1', port: 0, demo: false, allowedHosts: [], trustedNets: [], accounts: [{ id: 'default', dir: '/c', isDefault: true }], root: '.' };
 
 function fakePty() {
   const spawned: Array<{ file: string; args: string[]; cwd: string; env: NodeJS.ProcessEnv }> = [];

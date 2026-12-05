@@ -155,7 +155,7 @@ test/     node:test — parser, tail, registro, mundo, terminales (con node-pty 
 * Escucha sólo en `127.0.0.1`. Se rechazan `Host` ajenos (anti DNS-rebinding), pedidos de otros orígenes (anti CSRF)
   y, para todo lo que muestre conversaciones o controle terminales, conexiones que no sean de esta máquina.
 * **Quien controla un terminal ejecuta comandos con tu usuario.** Por eso nunca expongas el puerto a la red
-  (`ATALAYA_HOST=0.0.0.0` no se recomienda).
+  (`ATALAYA_HOST=0.0.0.0` no se recomienda fuera de Docker, donde el puerto se publica solo en `127.0.0.1` del anfitrión).
 * Nada sale de tu equipo; no se leen credenciales. Los textos del diálogo se limpian y se enmascaran claves y tokens
   conocidos, pero el LOG puede mostrar contenido de tus conversaciones: es tu máquina, pero cuidado al compartir pantalla.
 * Los terminales abiertos por ATALAYA **mueren al detener el servidor**.
@@ -170,6 +170,31 @@ test/     node:test — parser, tail, registro, mundo, terminales (con node-pty 
 | `ATALAYA_CLAUDE_BIN` | Ruta o nombre del ejecutable `claude`. |
 | `ATALAYA_ALLOWED_HOSTS` | Nombres de host extra permitidos (separados por comas). |
 | `ATALAYA_DEMO=1` | Igual que `npm run demo`. |
+| `ATALAYA_TRUSTED_NETS` | Redes IPv4 (`a.b.c.d` o CIDR `/8`–`/32`, separadas por comas) que cuentan como «este equipo». Solo para Docker; vacía por defecto. |
+
+## Docker
+
+```bash
+cp .env.example .env          # opcional: puerto, carpeta de proyectos, demo, versión de Claude Code
+docker compose up --build -d  # http://localhost:4798
+```
+
+La imagen trae el servidor, `node-pty` compilado para Linux y **Claude Code** (`@anthropic-ai/claude-code`), y corre como
+el usuario `node`, nunca como root.
+
+* **Proyectos**: monta tu carpeta de proyectos con `ATALAYA_WORKSPACE` (por defecto `./workspace`) y en **NUEVA SESIÓN**
+  escribe rutas bajo `/workspace` (por ejemplo `/workspace/mi-proyecto`).
+* **Inicio de sesión de Claude Code**: la primera vez abre una sesión, entra en su terminal (botón bajo el clip o `Alt+Q`) y
+  usa `/login`. Credenciales, sesiones y transcripts quedan en el volumen `claude-config` (`CLAUDE_CONFIG_DIR`), así que
+  sobreviven a `docker compose down` (`down -v` los borra).
+* **Demo**: `ATALAYA_DEMO=1 docker compose up -d`.
+* **Seguridad**: el puerto se publica solo en `127.0.0.1` del anfitrión. Dentro del contenedor el navegador no llega por
+  loopback sino desde la puerta de enlace de la red `atalaya` (subred fija `172.31.47.0/24`), por eso el compose fija
+  `ATALAYA_TRUSTED_NETS=172.31.47.1`: esa dirección, y solo esa, cuenta como «este equipo». Si cambias la subred, cambia
+  también esa variable. No publiques el puerto en `0.0.0.0`.
+* **Límite**: el contenedor tiene su propio espacio de procesos, así que **no ve las sesiones de Claude Code abiertas en el
+  anfitrión** (ni puede ASUMIRLAS o APAGARLAS); gestiona las que abre él mismo. Para vigilar las del anfitrión, usa
+  `npm start` fuera de Docker.
 
 ## Límites conocidos
 

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { hostAllowed, isLoopbackAddress, resolveStatic, safeJoin } from '../server/http.ts';
+import { hostAllowed, inTrustedNets, isLoopbackAddress, resolveStatic, safeJoin } from '../server/http.ts';
 import { launchPlan } from '../server/claude/bin.ts';
 import { looksLikeClaude } from '../server/kill.ts';
 
@@ -21,6 +21,21 @@ test('isLoopbackAddress', () => {
   assert.ok(isLoopbackAddress('::1'));
   assert.ok(isLoopbackAddress('::ffff:127.0.0.1'));
   assert.ok(!isLoopbackAddress('192.168.1.5'));
+});
+
+test('inTrustedNets: solo las redes declaradas, y nada si están mal escritas', () => {
+  assert.ok(!inTrustedNets('172.31.47.1'), 'sin redes declaradas no se confía en nadie');
+  assert.ok(inTrustedNets('172.31.47.1', ['172.31.47.1']));
+  assert.ok(inTrustedNets('::ffff:172.31.47.1', ['172.31.47.0/24']));
+  assert.ok(inTrustedNets('192.168.65.1', ['172.31.47.0/24', '192.168.65.0/24']));
+  assert.ok(!inTrustedNets('172.31.48.1', ['172.31.47.0/24']));
+  assert.ok(!inTrustedNets('10.0.0.1', ['172.31.47.0/24']));
+  assert.ok(!inTrustedNets('fe80::1', ['172.31.47.0/24']), 'IPv6 no se admite');
+  // máscaras demasiado amplias o basura: no conceden nada
+  assert.ok(!inTrustedNets('8.8.8.8', ['0.0.0.0/0']));
+  assert.ok(!inTrustedNets('172.31.47.1', ['172.31.47.0/abc']));
+  assert.ok(!inTrustedNets('172.31.47.1', ['no-es-ip']));
+  assert.ok(!inTrustedNets(undefined, ['172.31.47.0/24']));
 });
 
 test('safeJoin y resolveStatic no dejan salir de las carpetas permitidas', () => {

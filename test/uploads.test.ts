@@ -92,7 +92,7 @@ import { World } from '../server/world.ts';
 import { uploadsDir } from '../server/uploads.ts';
 
 test('POST /api/upload: guarda el archivo, exige octet-stream y origen propio', async () => {
-  const config = { host: '127.0.0.1', port: 0, demo: false, allowedHosts: [], accounts: [{ id: 'default', dir: '/c', isDefault: true }], root: process.cwd() };
+  const config = { host: '127.0.0.1', port: 0, demo: false, allowedHosts: [], trustedNets: [], accounts: [{ id: 'default', dir: '/c', isDefault: true }], root: process.cwd() };
   const ptys = new PtyManager({ spawn: null, accounts: () => config.accounts, onChange: () => {} });
   const world = new World({ config, ptys, readRegistry: () => ({ ok: true, entries: [] }) });
   const server = createServer(createApp({ config, world, ptys }));
