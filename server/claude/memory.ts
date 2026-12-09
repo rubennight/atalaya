@@ -146,7 +146,8 @@ function scan(accounts: Account[], knownCwds: string[]): { memory: BrainMemory; 
   }
 
   const problems: BrainProblem[] = [];
-  const problem = (kind: ProblemKind, d: Draft, text: string, textZh: string) => problems.push({ kind, group: d.note.group, noteId: d.note.id, text, textZh });
+  const problem = (kind: ProblemKind, d: Draft, text: string, textZh: string) => problems.push({ kind, group: d.note.group, noteId: d.note.id, text: maskSecrets(clean(text)), textZh: maskSecrets(clean(textZh)) });
+  // (los avisos citan nombres de archivo y [[enlaces]] tal como vienen en el disco: también salen enmascarados)
 
   for (const g of groups) {
     const mine = drafts.filter((d) => d.note.group === g.id);

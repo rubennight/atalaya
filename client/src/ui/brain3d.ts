@@ -107,8 +107,9 @@ export class BrainCanvas {
       const d = this.drag;
       this.drag = undefined;
       if (!d || d.moved || e.type !== 'pointerup') return;
+      // El rectángulo en pantalla incluye la escala de la animación de entrada; se pasa a las medidas del lienzo.
       const r = canvas.getBoundingClientRect();
-      const px = e.clientX - r.left, py = e.clientY - r.top;
+      const px = ((e.clientX - r.left) * canvas.clientWidth) / (r.width || 1), py = ((e.clientY - r.top) * canvas.clientHeight) / (r.height || 1);
       let best: string | undefined, bd = Infinity;
       for (const h of this.hits) {
         const dist = Math.hypot(h.x - px, h.y - py);
@@ -174,9 +175,10 @@ export class BrainCanvas {
   }
 
   private resize(): void {
-    const r = this.canvas.getBoundingClientRect();
+    // clientWidth/Height y no getBoundingClientRect: este último incluye la escala de la animación de la ventana, y
+    // ResizeObserver no avisa cuando esa escala termina, así que el lienzo quedaría medido pequeño.
     const dpr = window.devicePixelRatio || 1;
-    const w = Math.max(1, Math.round(r.width * dpr)), h = Math.max(1, Math.round(r.height * dpr));
+    const w = Math.max(1, Math.round(this.canvas.clientWidth * dpr)), h = Math.max(1, Math.round(this.canvas.clientHeight * dpr));
     if (this.canvas.width !== w || this.canvas.height !== h) {
       this.canvas.width = w;
       this.canvas.height = h;
@@ -201,8 +203,10 @@ export class BrainCanvas {
 
   private draw(now: number, dt: number): void {
     const { ctx: g, canvas, palette: P } = this;
-    const rect = canvas.getBoundingClientRect();
+    const rect = { width: canvas.clientWidth, height: canvas.clientHeight };
     const dpr = window.devicePixelRatio || 1;
+    // Si cambió la densidad de píxeles (la ventana pasó a otro monitor), se ajusta el lienzo.
+    if (canvas.width !== Math.max(1, Math.round(rect.width * dpr))) this.resize();
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, rect.width, rect.height);
     const view = this.view;

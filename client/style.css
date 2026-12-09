@@ -536,6 +536,8 @@ button { font: inherit; color: inherit; }
 .bctl .fbtn { min-height: 34px; padding: 4px 12px; font-size: 12px; border-width: 2px; }
 .bcanvas { flex: 1; min-height: 0; width: 100%; display: block; cursor: grab; touch-action: none; }
 .bcanvas:active { cursor: grabbing; }
+.bcanvas:focus { outline: none; }
+.bcanvas:focus-visible { outline: 3px solid var(--blue); outline-offset: -3px; }
 .blegend { position: absolute; left: 16px; bottom: 12px; display: flex; flex-wrap: wrap; gap: 6px 14px; max-width: calc(100% - 32px); font: 400 11px var(--f-mono); color: var(--muted); pointer-events: none; }
 .blegend > span { display: inline-flex; align-items: center; gap: 6px; }
 .bsw { display: inline-block; width: 10px; height: 10px; flex: none; }
@@ -554,7 +556,7 @@ button { font: inherit; color: inherit; }
 .blead { margin: 0; font: 400 15px / 1.55 var(--f-serif); color: var(--muted); }
 .bhead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; font: 400 12px var(--f-mono); }
 .bchip { display: inline-block; padding: 3px 8px; border: 2px solid var(--fg); border-radius: var(--r-sm); font: 600 11px var(--f-mono); letter-spacing: .08em; }
-.bchip[data-kind='feedback'] { background: var(--red); border-color: var(--red); color: #fff; }
+.bchip[data-kind='feedback'] { background: var(--red); border-color: var(--red); color: var(--bg); }
 .bchip[data-kind='project'] { background: var(--blue); border-color: var(--blue); color: var(--onblue); }
 .bchip[data-kind='agent'] { border-color: var(--red); color: var(--red); }
 .bchip[data-kind='unknown'] { border-style: dashed; color: var(--muted); }

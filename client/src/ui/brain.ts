@@ -1,12 +1,13 @@
 // La ventana CEREBRO 脑: la memoria de Claude Code en 3D, con los proyectos y los agentes vivos del otro lado. Junta los
 // datos del servidor (/api/brain y su stream de toques), decide qué se ve (brain-view.ts), dónde va (brain-layout.ts) y
 // lo dibuja (brain3d.ts). El panel de la derecha muestra la nota elegida y el MÉDICO.
-import type { AgentInfo, BrainGroup, BrainMemory, BrainNote, BrainNoteText, Snapshot, Touch } from '../../../shared/types.ts';
+import type { AgentInfo, BrainMemory, BrainNote, BrainNoteText, Snapshot, Touch } from '../../../shared/types.ts';
 import { baseName } from '../../../shared/names.ts';
 import { hanzi } from '../../../shared/hanzi.ts';
 import { api, openBrainStream } from '../net.ts';
-import { BrainCanvas, type DrawEdge, type DrawNode, type DrawTouch } from './brain3d.ts';
-import { brainShape, layoutBrain, type LayoutItem } from './brain-layout.ts';
+import { BrainCanvas, type DrawNode } from './brain3d.ts';
+import { brainShape, layoutBrain, type LayoutItem, type Shape, type Vec3 } from './brain-layout.ts';
+import { buildScene, layoutKey, LIVE_MS, norm } from './brain-scene.ts';
 import { computeView, DEFAULT_FILTERS, FILTER_KINDS, filterKindOf, parseFilters, type FilterKind, type Filters, type GroupBy, type View } from './brain-view.ts';
 import { renderMarkdownInto } from './markdown.ts';
 import { modalIn, modalOut, reducedMotion } from './motion.ts';
@@ -24,8 +25,6 @@ export interface BrainWindow {
 }
 
 const KEY = 'atalaya.brain';
-const LIVE_MS = 600_000;
-const FILE_MS = 120_000;
 const MAX_TOUCHES = 400;
 
 const h = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] => {
@@ -65,8 +64,6 @@ const GROUP_BY: Array<[GroupBy, string, string]> = [['none', 'Ninguno', '无'], 
 const ACTION_ES = { read: 'la está leyendo', edit: 'la editó', write: 'la escribió' } as const;
 const ACTION_ZH = { read: '正在阅读', edit: '刚编辑过', write: '刚写入' } as const;
 
-/** Rutas comparables: en Windows no distinguen mayúsculas ni el tipo de barra. */
-const norm = (p: string): string => p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
 
 function ago(ms: number): string {
   const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
@@ -223,85 +220,47 @@ export function openBrain(opts: BrainOptions): BrainWindow {
   // ------------------------------------------------------------ escena
   const groupLabel = (g: string): string => scene.groups.get(g) ?? g;
 
+  /** Posiciones de la última colocación, reutilizadas mientras no cambien las notas, carpetas ni agentes. */
+  let placed: { key: string; shape: Shape; pos: Map<string, Vec3> } | undefined;
+  let memVer = 0;
+
   function build(): void {
-    const snap = opts.snapshot();
-    const mem = st.mem;
-    const now = Date.now();
-    const notes = mem?.notes ?? [];
-    const groups: BrainGroup[] = mem?.groups ?? [];
-    const labels = new Map<string, string>(groups.map((g) => [g.id, g.label]));
-    // Cada carpeta abierta va con el grupo de memoria de su mismo cwd; si no tiene memoria, con uno propio.
-    const groupOfCwd = new Map<string, string>();
-    for (const g of groups) if (g.cwd) groupOfCwd.set(norm(g.cwd), g.id);
-    for (const l of snap?.locations ?? []) {
-      const k = norm(l.cwd);
-      if (!groupOfCwd.has(k)) {
-        groupOfCwd.set(k, `loc:${l.id}`);
-        labels.set(`loc:${l.id}`, l.name.toUpperCase());
+    const sc = buildScene(st.mem, opts.snapshot(), st.touches, Date.now());
+    const key = layoutKey(sc.nodes);
+    if (!placed || placed.key !== key) {
+      const items: LayoutItem[] = sc.nodes.filter((n) => n.kind !== 'file').map((n) => ({ id: n.id, side: n.side, group: n.group }));
+      const shape = brainShape(items.length);
+      placed = { key, shape, pos: layoutBrain(items, shape) };
+    }
+    // Los archivos sueltos se cuelgan de su agente (en abanico, hacia fuera), sin mover a nadie más.
+    const fileIdx = new Map<string, number>();
+    const drawNodes: DrawNode[] = sc.nodes.map(({ side: _s, ...n }) => {
+      let pos = placed!.pos.get(n.id);
+      if (!pos && n.kind === 'file') {
+        const owner = `a|${n.id.split('|')[1]}`;
+        const base = placed!.pos.get(owner) ?? [0, 0, 0];
+        const i = fileIdx.get(owner) ?? 0;
+        fileIdx.set(owner, i + 1);
+        const ang = -0.6 + i * 0.6;
+        pos = [base[0] + 30 * Math.cos(ang), base[1] + 30 * Math.sin(ang), base[2]];
       }
-    }
-    const notePath = new Map<string, BrainNote>(notes.map((n) => [norm(n.path), n]));
-    const recent = st.touches.filter((t) => now - t.at <= LIVE_MS);
-    const touched = new Set(recent.map((t) => norm(t.path)));
-
-    const nodes: Array<Omit<DrawNode, 'pos'> & { side: -1 | 1 }> = [];
-    for (const n of notes) {
-      const label = n.type === 'index' ? 'MEMORY.md' : n.type === 'instructions' ? 'CLAUDE.md' : n.name;
-      nodes.push({ id: n.id, kind: n.type, group: n.group, label, live: touched.has(norm(n.path)), side: -1 });
-    }
-    const agents = snap?.agents ?? [];
-    const agentsIn = new Map<string, AgentInfo[]>();
-    for (const a of agents) {
-      const g = groupOfCwd.get(norm(a.cwd)) ?? `loc:${a.location}`;
-      if (!labels.has(g)) labels.set(g, baseName(a.cwd).toUpperCase());
-      agentsIn.set(g, [...(agentsIn.get(g) ?? []), a]);
-    }
-    const folders = new Set<string>([...groups.filter((g) => g.cwd).map((g) => g.id), ...[...groupOfCwd.values()].filter((g) => g.startsWith('loc:')), ...agentsIn.keys()]);
-    for (const g of folders) {
-      const mine = agentsIn.get(g) ?? [];
-      nodes.push({ id: `f|${g}`, kind: 'folder', group: g, label: labels.get(g) ?? g, live: mine.some((a) => a.status === 'working'), idle: !mine.length, side: 1 });
-    }
-    const edges: DrawEdge[] = [];
-    const draws: DrawTouch[] = [];
-    const agentMap = new Map<string, AgentInfo>();
-    for (const [g, list] of agentsIn) {
-      for (const a of list) {
-        const id = `a|${a.id}`;
-        agentMap.set(id, a);
-        const mine = recent.filter((t) => t.agentId === a.id);
-        nodes.push({ id, kind: 'agent', group: g, label: hanzi(a.name).text, live: a.status === 'working' || mine.length > 0, idle: a.status !== 'working', side: 1 });
-        edges.push({ a: `f|${g}`, b: id, style: 'agent' });
-        // Los últimos archivos que no son memoria aparecen un rato junto al agente.
-        const files = [...new Map(mine.filter((t) => now - t.at <= FILE_MS && !notePath.has(norm(t.path))).map((t) => [norm(t.path), t])).values()].slice(-3);
-        for (const t of files) {
-          const fid = `file|${a.id}|${norm(t.path)}`;
-          nodes.push({ id: fid, kind: 'file', group: g, label: baseName(t.path), live: true, side: 1 });
-          edges.push({ a: id, b: fid, style: 'agent' });
-        }
-        for (const t of mine) {
-          const n = notePath.get(norm(t.path));
-          const to = n ? n.id : `file|${a.id}|${norm(t.path)}`;
-          draws.push({ from: id, to, action: t.action, at: t.at });
-        }
-      }
-    }
-    for (const n of notes) for (const l of n.links) edges.push({ a: n.id, b: l, style: n.type === 'index' ? 'index' : 'link' });
-    for (const g of groups) {
-      if (!folders.has(g.id)) continue;
-      const mine = notes.filter((n) => n.group === g.id);
-      const anchor = mine.find((n) => n.type === 'index') ?? mine[0];
-      if (anchor) edges.push({ a: anchor.id, b: `f|${g.id}`, style: 'cross' });
-    }
-
-    const items: LayoutItem[] = nodes.map((n) => ({ id: n.id, side: n.side, group: n.group }));
-    const shape = brainShape(items.length);
-    const pos = layoutBrain(items, shape);
-    const drawNodes: DrawNode[] = nodes.map(({ side: _s, ...n }) => ({ ...n, pos: pos.get(n.id)! }));
-    scene = { nodes: drawNodes, byId: new Map(drawNodes.map((n) => [n.id, n])), view: null, notes: new Map(notes.map((n) => [n.id, n])), groups: labels, agents: agentMap };
+      return { ...n, pos: pos ?? [0, 0, 0] };
+    });
+    scene = { nodes: drawNodes, byId: new Map(drawNodes.map((n) => [n.id, n])), view: null, notes: new Map((st.mem?.notes ?? []).map((n) => [n.id, n])), groups: sc.labels, agents: sc.agents };
     canvasView.groupName = groupLabel;
-    canvasView.setScene(drawNodes, edges, shape);
-    canvasView.setTouches(draws);
+    canvasView.setScene(drawNodes, sc.edges, placed.shape);
+    canvasView.setTouches(sc.touches);
     applyView();
+  }
+
+  /** Varios avisos seguidos (un lote de toques, snapshots cada segundo) se juntan en una sola reconstrucción por cuadro. */
+  let buildQueued = 0;
+  function requestBuild(): void {
+    if (buildQueued || st.closing) return;
+    buildQueued = requestAnimationFrame(() => {
+      buildQueued = 0;
+      if (!st.closing) build();
+    });
   }
 
   function applyView(): void {
@@ -312,8 +271,35 @@ export function openBrain(opts: BrainOptions): BrainWindow {
     canvasView.setSelected(st.selected);
     paintControls();
     paintTabs();
+    paintCardIfChanged();
+    if (painted.doctor !== `${memVer}`) {
+      painted.doctor = `${memVer}`;
+      paintDoctor();
+    }
+  }
+
+  /**
+   * Lo pintado la última vez. Las pestañas, la ficha y el MÉDICO solo se rehacen si cambia lo que muestran: si se
+   * rehicieran con cada toque o snapshot (cada segundo con un agente trabajando), el foco del teclado se perdería.
+   */
+  const painted = { tabs: '', card: '', doctor: '' };
+
+  function cardKey(): string {
+    const id = st.selected;
+    if (!id) return `none|${memVer}|${st.error}|${st.mem ? st.mem.notes.length : -1}`;
+    const note = scene.notes.get(id);
+    const t = texts.get(id);
+    const live = lastTouch(id, note?.path);
+    const c = scene.view?.clusters.get(id);
+    const a = scene.agents.get(id);
+    return [id, memVer, t === undefined ? 'n' : t === 'error' ? 'e' : 'y', live ? `${live.agentId}${live.action}${live.at}` : '', c?.members.join(',') ?? '', a ? `${a.status}${a.title ?? ''}` : '', scene.byId.has(id) || !!c ? 1 : 0].join('|');
+  }
+
+  function paintCardIfChanged(): void {
+    const k = cardKey();
+    if (k === painted.card) return;
+    painted.card = k;
     paintCard();
-    paintDoctor();
   }
 
   function setFilters(p: Partial<Filters>): void {
@@ -362,6 +348,9 @@ export function openBrain(opts: BrainOptions): BrainWindow {
     ];
     // Un grupo elegido que ya no existe (se borró su memoria) vuelve a Todos.
     if (st.filters.group !== 'todos' && !list.some(([g]) => g === st.filters.group)) st.filters.group = 'todos';
+    const tk = `${st.filters.group}|${list.map(([g, l, c]) => `${g}:${l}:${c}`).join(',')}`;
+    if (tk === painted.tabs) return;
+    painted.tabs = tk;
     tabs.replaceChildren(
       ...list.map(([g, label, c]) => {
         const b = button('btab', g === 'todos' ? bi(`Todos · ${c}`, '全部') : `${label} · ${c}`);
@@ -381,9 +370,14 @@ export function openBrain(opts: BrainOptions): BrainWindow {
     return c;
   }
 
-  function liveOf(noteOrNode: string, path?: string): HTMLElement | null {
+  /** El último toque reciente sobre una nota (por su ruta) o de un agente (por su nodo). */
+  function lastTouch(id: string, path?: string): Touch | undefined {
     const now = Date.now();
-    const t = [...st.touches].reverse().find((x) => now - x.at <= LIVE_MS && (path ? norm(x.path) === norm(path) : `a|${x.agentId}` === noteOrNode));
+    return [...st.touches].reverse().find((x) => now - x.at <= LIVE_MS && (path ? norm(x.path) === norm(path) : `a|${x.agentId}` === id));
+  }
+
+  function liveOf(noteOrNode: string, path?: string): HTMLElement | null {
+    const t = lastTouch(noteOrNode, path);
     if (!t) return null;
     const a = (opts.snapshot()?.agents ?? []).find((x) => x.id === t.agentId);
     const who = a ? hanzi(a.name).text : '?';
@@ -529,7 +523,11 @@ export function openBrain(opts: BrainOptions): BrainWindow {
     t.append(hzEl);
     head.append(t, bi(probs.length === 1 ? '1 aviso' : `${probs.length} avisos`, `${probs.length} 条提示`));
     const listEl = h('div', 'bdoc');
-    if (!probs.length) listEl.append(h('p', 'bmeta', st.mem ? '· sin problemas · 无问题' : ''));
+    if (!probs.length && st.mem) {
+      const ok = h('p', 'bmeta');
+      ok.append(bi('· sin problemas', '无问题'));
+      listEl.append(ok);
+    }
     for (const p of probs) {
       const bad = p.kind === 'broken-link' || p.kind === 'index-missing-file';
       const b = button('bdoc-row');
@@ -553,7 +551,7 @@ export function openBrain(opts: BrainOptions): BrainWindow {
   function select(id: string): void {
     st.selected = id;
     canvasView.setSelected(id);
-    paintCard();
+    paintCardIfChanged();
   }
 
   // ------------------------------------------------------------ datos
@@ -563,7 +561,7 @@ export function openBrain(opts: BrainOptions): BrainWindow {
     } catch {
       texts.set(id, 'error');
     }
-    if (st.selected === id && !st.closing) paintCard();
+    if (st.selected === id && !st.closing) paintCardIfChanged();
   }
 
   let loading = false;
@@ -577,8 +575,10 @@ export function openBrain(opts: BrainOptions): BrainWindow {
       st.mem = await api.get<BrainMemory>('/api/brain');
       st.error = '';
       texts.clear();
+      memVer++;
     } catch (e) {
       st.error = e instanceof Error ? e.message : String(e);
+      memVer++;
     } finally {
       loading = false;
     }
@@ -597,12 +597,12 @@ export function openBrain(opts: BrainOptions): BrainWindow {
   const stopStream = openBrainStream({
     init: (t) => {
       st.touches = t.slice(-MAX_TOUCHES);
-      if (st.mem) build();
+      if (st.mem) requestBuild();
     },
     touch: (t) => {
       st.touches = [...st.touches, t].slice(-MAX_TOUCHES);
       if (t.action !== 'read' && isMemoryPath(t.path)) scheduleReload();
-      if (st.mem) build();
+      if (st.mem) requestBuild();
     },
   });
 
@@ -612,7 +612,8 @@ export function openBrain(opts: BrainOptions): BrainWindow {
     st.closing = true;
     stopStream();
     if (pending !== undefined) window.clearTimeout(pending);
-    overlay.removeEventListener('keydown', onKey);
+    if (buildQueued) cancelAnimationFrame(buildQueued);
+    document.removeEventListener('keydown', onKey, true);
     for (const e of behind) e.inert = false;
     opts.onClose();
     modalOut(overlay, () => {
@@ -652,8 +653,13 @@ export function openBrain(opts: BrainOptions): BrainWindow {
       }
     }
   }
-  overlay.addEventListener('keydown', onKey);
+  // Las teclas se escuchan en todo el documento (en captura) mientras la ventana está abierta: un clic en el lienzo o
+  // un repintado pueden dejar el foco en <body>, fuera de la ventana, y Esc o F dejarían de responder.
+  document.addEventListener('keydown', onKey, true);
   closeBtn.addEventListener('click', teardown);
+  // El lienzo toma el foco al tocarlo, para que el teclado siga dentro de la ventana.
+  canvas.tabIndex = 0;
+  canvas.addEventListener('pointerdown', () => canvas.focus({ preventScroll: true }));
 
   // ------------------------------------------------------------ arranque
   canvasView.setSpin(st.spin);
@@ -663,8 +669,6 @@ export function openBrain(opts: BrainOptions): BrainWindow {
 
   return {
     close: teardown,
-    refresh: () => {
-      if (!st.closing) build();
-    },
+    refresh: requestBuild,
   };
 }

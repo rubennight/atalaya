@@ -212,3 +212,47 @@ test('GET /api/brain y /api/brain/note: memoria, id inventado → 404, otro orig
     done();
   }
 });
+
+test('scanMemory: el texto de los avisos del médico también va enmascarado', () => {
+  const { acc, done } = fakeAccount({
+    [`${ATL}/MEMORY.md`]: '- [x](sk-ant-abcdefghijklmnop.md)\n- [a](a.md)\n',
+    [`${ATL}/a.md`]: note('a', 'reference', 'ver [[sk-ant-qrstuvwxyzabcdef]]', 'algo'),
+  });
+  try {
+    const texts = scanMemory([acc], []).problems.map((p) => `${p.text} ${p.textZh}`).join('\n');
+    assert.ok(texts.includes('sk-ant-••••'), texts);
+    assert.ok(!texts.includes('abcdefghijklmnop') && !texts.includes('qrstuvwxyzabcdef'), texts);
+  } finally {
+    done();
+  }
+});
+
+test('GET /api/brain: tras un toque que escribe en memory/, la memoria se relee sin esperar a la caché', async () => {
+  const { createServer } = await import('node:http');
+  const { writeFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { createApp } = await import('../server/http.ts');
+  const { PtyManager } = await import('../server/pty.ts');
+  const { World } = await import('../server/world.ts');
+  const { TouchFeed } = await import('../server/claude/touches.ts');
+  const { acc, done } = fakeAccount({ [`${ATL}/a.md`]: note('a', 'feedback', 'hola') });
+  const config = { host: '127.0.0.1', port: 0, demo: false, allowedHosts: [], trustedNets: [], accounts: [acc], root: process.cwd() };
+  const ptys = new PtyManager({ spawn: null, accounts: () => config.accounts, onChange: () => {} });
+  const world = new World({ config, ptys, readRegistry: () => ({ ok: true, entries: [] }) });
+  const touches = new TouchFeed({ world, accounts: config.accounts });
+  const server = createServer(createApp({ config, world, ptys, touches }));
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const names = async () => ((await (await fetch(`${base}/api/brain`)).json()) as { notes: Array<{ name: string }> }).notes.map((n) => n.name).sort();
+  try {
+    assert.deepEqual(await names(), ['a']);
+    const file = join(acc.dir, ATL, 'b.md');
+    writeFileSync(file, note('b', 'user', 'nueva'));
+    touches.emit('touch', { agentId: 'x', action: 'write', path: file, at: Date.now() });
+    assert.deepEqual(await names(), ['a', 'b']);
+  } finally {
+    server.close();
+    ptys.dispose();
+    done();
+  }
+});

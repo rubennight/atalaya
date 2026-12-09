@@ -263,6 +263,11 @@ export function createApp(deps: AppDeps): (req: IncomingMessage, res: ServerResp
     if (!brainCache || Date.now() - brainCache.at > 5000) brainCache = { at: Date.now(), memory: scanMemory(config.accounts, knownCwds()) };
     return brainCache.memory;
   };
+  // Si un agente acaba de escribir en la memoria, la caché ya no vale: la ventana pide la memoria justo después.
+  const isMemoryPath = (p: string) => /[\\/]memory[\\/][^\\/]+\.md$/i.test(p) || /(^|[\\/])claude\.md$/i.test(p);
+  touches.on('touch', (t: Touch) => {
+    if (t.action !== 'read' && isMemoryPath(t.path)) brainCache = undefined;
+  });
 
   /** Rutas que muestran conversaciones o controlan terminales: solo desde esta máquina. */
   const requireLocal = (req: IncomingMessage) => {
