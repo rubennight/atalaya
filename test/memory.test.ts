@@ -166,3 +166,49 @@ test('scanMemory: la description que sale también va enmascarada', () => {
     done();
   }
 });
+
+test('demoBrain: cada enlace apunta a una nota que existe y cada nota a un grupo que existe', async () => {
+  const { demoBrain, demoTouches } = await import('../server/demo.ts');
+  const m = demoBrain();
+  const ids = new Set(m.notes.map((n) => n.id));
+  const groups = new Set(m.groups.map((g) => g.id));
+  assert.ok(m.notes.length >= 12);
+  for (const n of m.notes) {
+    assert.ok(groups.has(n.group), `grupo de ${n.id}`);
+    for (const l of n.links) assert.ok(ids.has(l), `${n.id} → ${l}`);
+  }
+  for (const p of m.problems) if (p.noteId) assert.ok(ids.has(p.noteId));
+  assert.deepEqual([...new Set(m.problems.map((p) => p.kind))].sort(), ['broken-link', 'index-missing-file', 'index-too-long', 'no-description', 'no-type', 'not-indexed']);
+  const t = demoTouches(['demo:a', 'demo:b'], 1_000_000);
+  assert.ok(t.length > 0);
+  assert.ok(t.some((x) => m.notes.some((n) => n.path === x.path)), 'algún toque cae en una nota');
+  assert.ok(t.every((x) => x.at <= 1_000_000 && x.at > 1_000_000 - 600_000));
+});
+
+test('GET /api/brain y /api/brain/note: memoria, id inventado → 404, otro origen → 403', async () => {
+  const { createServer } = await import('node:http');
+  const { createApp } = await import('../server/http.ts');
+  const { PtyManager } = await import('../server/pty.ts');
+  const { World } = await import('../server/world.ts');
+  const { TouchFeed } = await import('../server/claude/touches.ts');
+  const { acc, done } = fakeAccount({ [`${ATL}/a.md`]: note('a', 'feedback', 'hola') });
+  const config = { host: '127.0.0.1', port: 0, demo: false, allowedHosts: [], trustedNets: [], accounts: [acc], root: process.cwd() };
+  const ptys = new PtyManager({ spawn: null, accounts: () => config.accounts, onChange: () => {} });
+  const world = new World({ config, ptys, readRegistry: () => ({ ok: true, entries: [] }) });
+  const server = createServer(createApp({ config, world, ptys, touches: new TouchFeed({ world, accounts: config.accounts }) }));
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  try {
+    const m = (await (await fetch(`${base}/api/brain`)).json()) as { notes: Array<{ id: string; name: string }> };
+    assert.deepEqual(m.notes.map((n) => n.name), ['a']);
+    const ok = await fetch(`${base}/api/brain/note?id=${encodeURIComponent(m.notes[0].id)}`);
+    assert.equal(ok.status, 200);
+    assert.match(((await ok.json()) as { text: string }).text, /hola/);
+    assert.equal((await fetch(`${base}/api/brain/note?id=${encodeURIComponent('../../x')}`)).status, 404);
+    assert.equal((await fetch(`${base}/api/brain`, { headers: { Origin: 'http://evil.example' } })).status, 403);
+  } finally {
+    server.close();
+    ptys.dispose();
+    done();
+  }
+});

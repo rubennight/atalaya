@@ -83,6 +83,7 @@ import type { AddressInfo } from 'node:net';
 import { createApp } from '../server/http.ts';
 import { PtyManager } from '../server/pty.ts';
 import { World } from '../server/world.ts';
+import { TouchFeed } from '../server/claude/touches.ts';
 import { parseAgentFile as parseBack } from '../shared/agentfile.ts';
 
 test('POST /api/agent-defs: unas instrucciones largas (incluso mayores que el tope por defecto del cuerpo) se guardan enteras', async () => {
@@ -93,7 +94,7 @@ test('POST /api/agent-defs: unas instrucciones largas (incluso mayores que el to
   const config = { host: '127.0.0.1', port: 0, demo: false, allowedHosts: [], trustedNets: [], accounts, root: process.cwd() };
   const ptys = new PtyManager({ spawn: null, accounts: () => accounts, onChange: () => {} });
   const world = new World({ config, ptys, readRegistry: () => ({ ok: true, entries: [] }) });
-  const server = createServer(createApp({ config, world, ptys }));
+  const server = createServer(createApp({ config, world, ptys, touches: new TouchFeed({ world, accounts: config.accounts }) }));
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   try {
