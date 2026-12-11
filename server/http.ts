@@ -10,6 +10,10 @@ import type { World } from './world.ts';
 import type { PtyManager } from './pty.ts';
 import { PtyError } from './pty.ts';
 import type { Demo } from './demo.ts';
+import { demoBrain, demoTouches } from './demo.ts';
+import type { TouchFeed } from './claude/touches.ts';
+import { readNote, scanMemory } from './claude/memory.ts';
+import type { BrainMemory, Touch } from '../shared/types.ts';
 import { KillError, killSession } from './kill.ts';
 import { findTranscript, listRecentSessions } from './claude/history.ts';
 import { AgentDefError, createAgentDef, listAgentDefs } from './claude/agents.ts';
@@ -33,6 +37,8 @@ export interface AppDeps {
   world: World;
   ptys: PtyManager;
   demo?: Demo;
+  /** Archivos que tocan los agentes (CEREBRO). */
+  touches: TouchFeed;
 }
 
 // ------------------------------------------------------------------ protección de la frontera
@@ -246,7 +252,22 @@ export function resolveStatic(root: string, path: string): { file: string; html?
 // ------------------------------------------------------------------ la aplicación
 
 export function createApp(deps: AppDeps): (req: IncomingMessage, res: ServerResponse) => void {
-  const { config, world, ptys, demo } = deps;
+  const { config, world, ptys, demo, touches } = deps;
+
+  /** Carpetas que ATALAYA conoce: las abiertas y las de las conversaciones recientes (para nombrar la memoria). */
+  const knownCwds = () => [...world.snapshot().locations.map((l) => l.cwd), ...listRecentSessions(config.accounts, { limit: 40 }).map((h) => h.cwd)];
+  // Recorrer la memoria toca el disco: se guarda unos segundos para que los clics seguidos no la relean.
+  let brainCache: { at: number; memory: BrainMemory } | undefined;
+  const brain = (): BrainMemory => {
+    if (demo) return demoBrain();
+    if (!brainCache || Date.now() - brainCache.at > 5000) brainCache = { at: Date.now(), memory: scanMemory(config.accounts, knownCwds()) };
+    return brainCache.memory;
+  };
+  // Si un agente acaba de escribir en la memoria, la caché ya no vale: la ventana pide la memoria justo después.
+  const isMemoryPath = (p: string) => /[\\/]memory[\\/][^\\/]+\.md$/i.test(p) || /(^|[\\/])claude\.md$/i.test(p);
+  touches.on('touch', (t: Touch) => {
+    if (t.action !== 'read' && isMemoryPath(t.path)) brainCache = undefined;
+  });
 
   /** Rutas que muestran conversaciones o controlan terminales: solo desde esta máquina. */
   const requireLocal = (req: IncomingMessage) => {
@@ -302,6 +323,38 @@ export function createApp(deps: AppDeps): (req: IncomingMessage, res: ServerResp
     // Todo lo de abajo muestra conversaciones o abre terminales.
     requireLocal(req);
     if (method !== 'GET' && method !== 'POST') throw new HttpError(405, 'método no permitido');
+
+    // CEREBRO: la memoria de Claude Code, el texto de una nota (por id, nunca por ruta) y los archivos que tocan los agentes.
+    if (path === '/api/brain' && method === 'GET') return sendJson(res, 200, brain());
+    if (path === '/api/brain/note' && method === 'GET') {
+      const id = url.searchParams.get('id') ?? '';
+      if (demo) {
+        const n = demoBrain().notes.find((x) => x.id === id);
+        if (!n) throw new HttpError(404, 'nota no encontrada');
+        return sendJson(res, 200, { id: n.id, path: n.path, text: `# ${n.name}\n\n${n.description || '(sin descripción)'}\n\nNota de **demostración**: con \`npm start\` verás tu memoria real.` });
+      }
+      const note = readNote(config.accounts, knownCwds(), id);
+      if (!note) throw new HttpError(404, 'nota no encontrada');
+      return sendJson(res, 200, note);
+    }
+    if (path === '/api/brain/stream' && method === 'GET') {
+      const sse = openSse(req, res);
+      if (demo) {
+        const ids = () => world.snapshot().agents.filter((a) => a.demo).map((a) => a.id);
+        sse.send('init', { touches: demoTouches(ids(), Date.now()) });
+        const timer = setInterval(() => {
+          const t = demoTouches(ids(), Date.now()).pop();
+          if (t) sse.send('touch', t);
+        }, 4000);
+        req.on('close', () => clearInterval(timer));
+        return;
+      }
+      sse.send('init', { touches: touches.recent() });
+      const on = (t: Touch) => sse.send('touch', t);
+      touches.on('touch', on);
+      req.on('close', () => touches.off('touch', on));
+      return;
+    }
 
     // Adjuntos: guarda una copia y devuelve su ruta para citarla en el mensaje (`@ruta`).
     if (path === '/api/upload' && method === 'POST') {
