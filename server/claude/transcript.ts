@@ -159,6 +159,19 @@ function resultText(content: unknown): string {
  * Interpreta una línea del JSONL. `key` identifica la línea (su posición en bytes): los ids de las entradas
  * salen de ahí, así que releer el mismo archivo da los mismos ids. Líneas inválidas o irrelevantes → [].
  */
+const FILE_TOOLS = new Set(['Read', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
+
+/** Ruta (y línea, si la hay) de una herramienta de archivo: la extensión de VS Code la abre en el editor. */
+function fileOf(name: string, input: unknown): Pick<DialogueEntry, 'file' | 'line'> {
+  if (!FILE_TOOLS.has(name)) return {};
+  const i = rec(input) ?? {};
+  const raw = str(i.file_path) ?? str(i.notebook_path);
+  const file = raw ? maskSecrets(clean(raw)).trim() : '';
+  if (!file) return {};
+  const off = i.offset;
+  return name === 'Read' && typeof off === 'number' && Number.isInteger(off) && off > 0 ? { file, line: off } : { file };
+}
+
 export function parseTranscriptLine(line: string, key: string | number): DialogueEntry[] {
   let j: Rec | undefined;
   try {
@@ -216,7 +229,7 @@ export function parseTranscriptLine(line: string, key: string | number): Dialogu
           if (text) push('agent', text);
         } else if (block.type === 'tool_use') {
           const name = str(block.name) ?? 'tool';
-          push('tool', summarizeTool(name, block.input), { tool: name });
+          push('tool', summarizeTool(name, block.input), { tool: name, ...fileOf(name, block.input) });
         }
         // 'thinking' se omite: casi siempre llega vacío (solo la firma).
       }

@@ -154,6 +154,29 @@ ATALAYA ──▶ node-pty ──▶ claude ◀── xterm.js ◀─── SSE 
    `http.ts` le borra los tipos al vuelo (`module.stripTypeScriptTypes`). Por eso sólo se usa sintaxis "borrable"
    (sin `enum`, `namespace` ni parámetros-propiedad).
 
+## Extensión de VS Code
+
+ATALAYA también funciona como extensión de VS Code: la misma consola, al lado de tu código.
+
+```bash
+npm run vsix   # genera atalaya-0.1.0.vsix (necesita red: instala las dependencias en una copia limpia)
+```
+
+En VS Code: **Extensiones → ⋯ → Instalar desde VSIX…** y elige el archivo. Aparece el icono de ATALAYA en la barra de
+actividad; también puedes abrirla en una pestaña con **ATALAYA: Abrir en pestaña** (paleta de comandos).
+
+* **Servidor**: si ya tienes ATALAYA corriendo (`npm start`), la extensión lo usa tal cual y no lo toca. Si no, lo lanza
+  con tu `node` (22.13 o más) y su salida aparece en el canal «ATALAYA». **Al cerrar VS Code se apaga el servidor que
+  lanzó, y con él los agentes `[CTRL]` que controlaba.** «ATALAYA: Reiniciar servidor» lo vuelve a lanzar.
+* **Archivos**: en el historial, las líneas de `Read`, `Write`, `Edit`… llevan **ABRIR** (abre el archivo al lado) y
+  **VER CAMBIOS** (diff de git frente a `HEAD`, que incluye los cambios del agente aunque no solo los suyos). Si el archivo
+  está fuera de las carpetas abiertas, VS Code pregunta antes de abrirlo. En el navegador estos botones no aparecen.
+* **Ajustes**: `atalaya.port` (4798), `atalaya.nodePath` (`node`), `atalaya.demo`, `atalaya.serverPath` (otra copia de
+  ATALAYA, p. ej. tu checkout de desarrollo).
+* Los ajustes de la consola (tema, idioma, sonido) dentro de VS Code son independientes de los del navegador.
+* Si un atajo de VS Code coincide con uno de ATALAYA, gana VS Code.
+* Límite: solo VS Code de escritorio en el mismo equipo (sin remoto, WSL ni Codespaces).
+
 ## Estructura
 
 ```
@@ -161,6 +184,7 @@ server/   http.ts (rutas, SSE, estáticos) · world.ts · pty.ts · kill.ts · d
           claude/ registry · tail · transcript · history · agents · bin
 shared/   types.ts (contrato servidor↔cliente) · names.ts (hash, PRNG, alias) · hanzi.ts (nombre en chino)
 client/   index.html · style.css · src/game.ts (menús, estado, panel del proyecto) · ui/ (diálogo, menú, ficha, temas, terminal)
+vscode/   extensión de VS Code: extension.cjs · server.cjs (lanzar/reutilizar/apagar) · panel.cjs (webview) · logic.cjs (pura)
 test/     node:test — parser, tail, registro, mundo, terminales (con node-pty simulado), seguridad HTTP, kill, hanzi, markdown
 ```
 
@@ -173,6 +197,9 @@ test/     node:test — parser, tail, registro, mundo, terminales (con node-pty 
 * Nada sale de tu equipo; no se leen credenciales. Los textos del diálogo se limpian y se enmascaran claves y tokens
   conocidos, pero el LOG puede mostrar contenido de tus conversaciones: es tu máquina, pero cuidado al compartir pantalla.
 * Los terminales abiertos por ATALAYA **mueren al detener el servidor**.
+* La consola solo se deja incrustar por un webview de VS Code (`frame-ancestors vscode-webview:`), nunca por una web. Lo
+  único que la consola le pide a la extensión es abrir un archivo; la extensión comprueba el origen y la ruta y nunca
+  escribe ni ejecuta nada.
 * El CEREBRO solo lee la memoria de Claude Code; el navegador pide las notas por un id opaco (nunca una ruta) y su texto
   pasa por el mismo enmascarado de secretos.
 
@@ -186,6 +213,7 @@ test/     node:test — parser, tail, registro, mundo, terminales (con node-pty 
 | `ATALAYA_CLAUDE_BIN` | Ruta o nombre del ejecutable `claude`. |
 | `ATALAYA_ALLOWED_HOSTS` | Nombres de host extra permitidos (separados por comas). |
 | `ATALAYA_DEMO=1` | Igual que `npm run demo`. |
+| `ATALAYA_EXIT_ON_STDIN_CLOSE=1` | El servidor se apaga cuando se cierra su entrada estándar (lo usa la extensión de VS Code para no dejar agentes huérfanos). |
 | `ATALAYA_TRUSTED_NETS` | Redes IPv4 (`a.b.c.d` o CIDR `/8`–`/32`, separadas por comas) que cuentan como «este equipo». Solo para Docker; vacía por defecto. |
 
 ## Docker

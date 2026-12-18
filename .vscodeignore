@@ -1,0 +1,33 @@
+# Qué NO entra en el .vsix. vsce ya incluye solo las dependencias de producción (xterm, fuentes, node-pty);
+# aquí se quitan las pruebas, la documentación de diseño y lo que solo sirve para Docker o el repositorio.
+.git/**
+.github/**
+.superpowers/**
+.vscode/**
+docs/**
+test/**
+workspace/**
+Dockerfile
+docker-compose.yml
+.dockerignore
+tsconfig.json
+*.vsix
+.env.example
+.gitignore
+vscode/pack.cjs
+# Dependencias: solo lo que se sirve. Los navegadores modernos usan .woff2 y la interfaz solo carga algunos pesos (ver
+# las rutas /vendor/fonts/ en client/). Los .pdb de node-pty son símbolos de depuración, y su código fuente y el de xterm
+# no hacen falta para ejecutarlos.
+node_modules/**/*.pdb
+node_modules/@fontsource/*/*.css
+!node_modules/@fontsource/archivo/700.css
+!node_modules/@fontsource/ibm-plex-mono/{400,400-italic,600}.css
+!node_modules/@fontsource/ibm-plex-sans-condensed/{600,700}.css
+!node_modules/@fontsource/ibm-plex-serif/{400,600}.css
+!node_modules/@fontsource/noto-serif-sc/{400,700,900}.css
+node_modules/@fontsource/*/files/**
+!node_modules/@fontsource/*/files/*-{400,600,700,900}-normal.woff2
+!node_modules/@fontsource/*/files/*-400-italic.woff2
+node_modules/@fontsource/**/{CHANGELOG.md,README.md,metadata.json,unicode.json}
+node_modules/@xterm/xterm/src/**
+node_modules/node-pty/{deps,src,third_party,scripts}/**

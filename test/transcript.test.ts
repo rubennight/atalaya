@@ -51,3 +51,22 @@ test('summarizeTool para varias herramientas', () => {
   assert.equal(summarizeTool('Grep', { pattern: 'foo' }), 'Grep: foo');
   assert.equal(summarizeTool('Desconocida', {}), 'Desconocida');
 });
+
+test('las herramientas de archivo llevan su ruta', () => {
+  const use = (name: string, input: unknown) =>
+    parseTranscriptLine(line({ type: 'assistant', message: { content: [{ type: 'tool_use', name, input }] } }), 1)[0];
+  const edit = use('Edit', { file_path: 'C:\\p\\a.ts' });
+  assert.equal(edit.file, 'C:\\p\\a.ts');
+  assert.equal(edit.line, undefined);
+  const read = use('Read', { file_path: '/p/b.ts', offset: 40 });
+  assert.equal(read.file, '/p/b.ts');
+  assert.equal(read.line, 40);
+  assert.equal(use('Read', { file_path: '/p/b.ts', offset: -2 }).line, undefined);
+  assert.equal(use('NotebookEdit', { notebook_path: '/p/n.ipynb' }).file, '/p/n.ipynb');
+  assert.equal(use('Bash', { command: 'ls' }).file, undefined);
+});
+
+test('la ruta del archivo también pasa por maskSecrets', () => {
+  const e = parseTranscriptLine(line({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Read', input: { file_path: '/tmp/ghp_abcdefghijklmnopqrstuvwxyz0123.txt' } }] } }), 1)[0];
+  assert.ok(e.file && !e.file.includes('abcdefghij'));
+});

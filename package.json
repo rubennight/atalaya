@@ -3,17 +3,21 @@
   "version": "0.1.0",
   "private": true,
   "description": "Atalaya: consola web (diseño brutalista bilingüe español/chino) para detectar, abrir y gestionar sesiones y agentes de Claude Code.",
+  "displayName": "ATALAYA",
+  "publisher": "atalaya",
   "license": "MIT",
   "type": "module",
   "engines": {
-    "node": ">=22.13"
+    "node": ">=22.13",
+    "vscode": "^1.95.0"
   },
   "scripts": {
     "start": "node --experimental-strip-types --disable-warning=ExperimentalWarning server/index.ts",
     "dev": "node --watch --experimental-strip-types --disable-warning=ExperimentalWarning server/index.ts",
     "demo": "node --experimental-strip-types --disable-warning=ExperimentalWarning server/index.ts --demo",
     "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test \"test/*.test.ts\"",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "vsix": "node vscode/pack.cjs"
   },
   "dependencies": {
     "@fontsource/archivo": "^5.3.0",
@@ -29,6 +33,79 @@
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
+    "@types/vscode": "~1.95.0",
     "typescript": "^5.9.0"
+  },
+  "main": "./vscode/extension.cjs",
+  "categories": [
+    "Other"
+  ],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "atalaya",
+          "title": "ATALAYA",
+          "icon": "vscode/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "atalaya": [
+        {
+          "type": "webview",
+          "id": "atalaya.view",
+          "name": "Consola"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "atalaya.open",
+        "title": "Abrir en pestaña",
+        "category": "ATALAYA"
+      },
+      {
+        "command": "atalaya.restartServer",
+        "title": "Reiniciar servidor",
+        "category": "ATALAYA"
+      },
+      {
+        "command": "atalaya.openInBrowser",
+        "title": "Abrir en el navegador",
+        "category": "ATALAYA"
+      }
+    ],
+    "configuration": {
+      "title": "ATALAYA",
+      "properties": {
+        "atalaya.port": {
+          "type": "number",
+          "default": 4798,
+          "description": "Puerto local del servidor de ATALAYA.",
+          "scope": "machine",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "atalaya.nodePath": {
+          "type": "string",
+          "default": "node",
+          "description": "Ejecutable de Node (22.13 o más) con el que se lanza el servidor.",
+          "scope": "machine"
+        },
+        "atalaya.demo": {
+          "type": "boolean",
+          "default": false,
+          "description": "Lanzar el servidor en modo demostración (agentes ficticios).",
+          "scope": "machine"
+        },
+        "atalaya.serverPath": {
+          "type": "string",
+          "default": "",
+          "description": "Carpeta de ATALAYA a lanzar. Vacío: la que trae la extensión.",
+          "scope": "machine"
+        }
+      }
+    }
   }
 }

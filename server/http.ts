@@ -170,7 +170,8 @@ export const MIME: Record<string, string> = {
 // Las tipografías de la interfaz (las mismas que usa chinesemarxism.org) salen de node_modules; nada más se sirve de ahí.
 const FONT_PACKAGES = new Set(['archivo', 'ibm-plex-mono', 'ibm-plex-sans-condensed', 'ibm-plex-serif', 'noto-serif-sc']);
 
-const CSP = "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'";
+// frame-ancestors: solo un webview de VS Code (esquema vscode-webview:) puede incrustar la consola; ninguna web.
+export const CSP = "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self'; script-src 'self'; frame-ancestors vscode-webview:; base-uri 'none'";
 
 /** Une `base` y `rel` sin permitir salir de `base`. */
 export function safeJoin(base: string, rel: string): string | undefined {
@@ -308,7 +309,7 @@ export function createApp(deps: AppDeps): (req: IncomingMessage, res: ServerResp
     const url = new URL(req.url ?? '/', 'http://localhost');
 
     if (path === '/api/health') {
-      return sendJson(res, 200, { ok: true, version: VERSION, demo: !!demo, pty: ptys.status(), accounts: world.snapshot().accounts });
+      return sendJson(res, 200, { app: 'atalaya', ok: true, version: VERSION, demo: !!demo, pty: ptys.status(), accounts: world.snapshot().accounts });
     }
     if (path === '/api/snapshot') return sendJson(res, 200, world.snapshot());
     if (path === '/api/stream') {
