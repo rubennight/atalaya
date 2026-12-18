@@ -82,22 +82,28 @@
         "atalaya.port": {
           "type": "number",
           "default": 4798,
-          "description": "Puerto local del servidor de ATALAYA."
+          "description": "Puerto local del servidor de ATALAYA.",
+          "scope": "machine",
+          "minimum": 1,
+          "maximum": 65535
         },
         "atalaya.nodePath": {
           "type": "string",
           "default": "node",
-          "description": "Ejecutable de Node (22.13 o más) con el que se lanza el servidor."
+          "description": "Ejecutable de Node (22.13 o más) con el que se lanza el servidor.",
+          "scope": "machine"
         },
         "atalaya.demo": {
           "type": "boolean",
           "default": false,
-          "description": "Lanzar el servidor en modo demostración (agentes ficticios)."
+          "description": "Lanzar el servidor en modo demostración (agentes ficticios).",
+          "scope": "machine"
         },
         "atalaya.serverPath": {
           "type": "string",
           "default": "",
-          "description": "Carpeta de ATALAYA a lanzar. Vacío: la que trae la extensión."
+          "description": "Carpeta de ATALAYA a lanzar. Vacío: la que trae la extensión.",
+          "scope": "machine"
         }
       }
     }

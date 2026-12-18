@@ -3,7 +3,7 @@
 // archivos que tocan los agentes. Solo lee: nunca escribe ni ejecuta lo que llega del iframe.
 'use strict';
 const vscode = require('vscode');
-const { acceptMessage, classifyPath } = require('./logic.cjs');
+const { acceptMessage, classifyPath, portOf } = require('./logic.cjs');
 const { ensureServer, stopServer, ServerError } = require('./server.cjs');
 const { html, errorHtml, nonce } = require('./panel.cjs');
 
@@ -18,7 +18,7 @@ let panel;
 function config(ctx) {
   const c = vscode.workspace.getConfiguration('atalaya');
   return {
-    port: c.get('port', 4798),
+    port: portOf(c.get('port')),
     nodePath: c.get('nodePath', 'node') || 'node',
     demo: c.get('demo', false),
     root: c.get('serverPath', '') || ctx.extensionPath,

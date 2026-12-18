@@ -1,12 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 const logic = createRequire(import.meta.url)('../vscode/logic.cjs') as {
   isAtalayaHealth(body: unknown): boolean;
   nodeVersionOk(v: string): boolean;
   acceptMessage(data: unknown, origin: string, expected: string): { type: string; path: string; line?: number } | null;
   classifyPath(p: string, folders: string[], win: boolean): 'inside' | 'outside' | 'invalid';
+  portOf(v: unknown): number;
 };
 const URL = 'http://127.0.0.1:4798';
 
@@ -47,4 +50,19 @@ test('classifyPath: dentro, fuera o inválida', () => {
   assert.equal(logic.classifyPath('src/a.ts', ['/ws'], false), 'invalid');
   assert.equal(logic.classifyPath('', ['/ws'], false), 'invalid');
   assert.equal(logic.classifyPath('/x/a', [], false), 'outside');
+});
+
+test('portOf: solo un puerto entero válido; si no, el de siempre', () => {
+  assert.equal(logic.portOf(5000), 5000);
+  assert.equal(logic.portOf('4798"><script>'), 4798);
+  assert.equal(logic.portOf('1; script-src *'), 4798);
+  assert.equal(logic.portOf(0), 4798);
+  assert.equal(logic.portOf(70000), 4798);
+  assert.equal(logic.portOf(80.5), 4798);
+});
+
+test('los ajustes que deciden qué se ejecuta no se pueden fijar desde un repositorio', () => {
+  const pkg = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'package.json'), 'utf8'));
+  const props = pkg.contributes.configuration.properties;
+  for (const k of ['atalaya.nodePath', 'atalaya.serverPath', 'atalaya.port', 'atalaya.demo']) assert.equal(props[k].scope, 'machine', k);
 });

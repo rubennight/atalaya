@@ -80,4 +80,14 @@ function classifyPath(p, folders, win) {
   return 'outside';
 }
 
-module.exports = { isAtalayaHealth, nodeVersionOk, acceptMessage, classifyPath };
+/**
+ * Puerto de los ajustes. Va dentro del HTML y de la CSP del webview: cualquier cosa que no sea un entero válido se
+ * ignora y se usa el de siempre, para que un valor raro no pueda colar texto en esa página.
+ * @param {unknown} v
+ * @returns {number}
+ */
+function portOf(v) {
+  return typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 65535 ? v : 4798;
+}
+
+module.exports = { isAtalayaHealth, nodeVersionOk, acceptMessage, classifyPath, portOf };

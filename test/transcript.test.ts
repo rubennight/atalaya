@@ -65,3 +65,8 @@ test('las herramientas de archivo llevan su ruta', () => {
   assert.equal(use('NotebookEdit', { notebook_path: '/p/n.ipynb' }).file, '/p/n.ipynb');
   assert.equal(use('Bash', { command: 'ls' }).file, undefined);
 });
+
+test('la ruta del archivo también pasa por maskSecrets', () => {
+  const e = parseTranscriptLine(line({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Read', input: { file_path: '/tmp/ghp_abcdefghijklmnopqrstuvwxyz0123.txt' } }] } }), 1)[0];
+  assert.ok(e.file && !e.file.includes('abcdefghij'));
+});

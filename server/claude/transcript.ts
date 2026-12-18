@@ -166,7 +166,7 @@ function fileOf(name: string, input: unknown): Pick<DialogueEntry, 'file' | 'lin
   if (!FILE_TOOLS.has(name)) return {};
   const i = rec(input) ?? {};
   const raw = str(i.file_path) ?? str(i.notebook_path);
-  const file = raw ? clean(raw).trim() : '';
+  const file = raw ? maskSecrets(clean(raw)).trim() : '';
   if (!file) return {};
   const off = i.offset;
   return name === 'Read' && typeof off === 'number' && Number.isInteger(off) && off > 0 ? { file, line: off } : { file };
