@@ -1,9 +1,9 @@
-// Panel de diálogo tipo terminal: las respuestas del agente se escriben poco a poco (con su formato Markdown ya aplicado),
-// avanzan solas o con clic, y el registro (LOG) guarda toda la conversación.
+// Panel de diálogo: cada línea nueva entra completa con un fundido (las respuestas del agente, bloque a bloque), avanzan
+// solas o con clic, y el registro (LOG) guarda toda la conversación.
 import type { DialogueKind } from '../../../shared/types.ts';
 import { renderMarkdownInto } from './markdown.ts';
 import { T } from './zh.ts';
-import { setShown } from './motion.ts';
+import { setShown, reducedMotion } from './motion.ts';
 import { fileActions } from './vscode.ts';
 
 export type LineKind = DialogueKind | 'narr';
@@ -21,9 +21,9 @@ export interface Line {
 export interface DialogueHooks {
   /** Cada vez que empieza una línea (o undefined al limpiar). */
   onLine(line: Line | undefined): void;
-  /** Cada pocas letras de una respuesta del agente (para el "bip" de voz). */
+  /** Unas pocas veces mientras entra una respuesta del agente (para el "bip" de voz). */
   onTick(): void;
-  /** true mientras se escribe una línea del agente (para animar la boca del retrato). */
+  /** true mientras entra una línea del agente (para animar la boca del retrato). */
   onSpeaking(on: boolean): void;
 }
 
@@ -38,6 +38,13 @@ const PAGE = 150;
 const MAX_CHARS = 600;
 /** Líneas ya terminadas que se conservan en pantalla, como el historial de una terminal (las que no caben se recortan arriba). */
 const FEED_MAX = 40;
+/** Fundido de entrada de una línea (ms) y retraso entre bloques de una respuesta con Markdown. Igual que en style.css. */
+const FADE_MS = 480;
+const STAGGER_MS = 70;
+/** Bloques que entran escalonados; a partir de ahí todos llegan a la vez para que nada tarde más de ~1 s. */
+const STAGGER_MAX = 8;
+/** Fundido de salida al limpiar la pantalla. */
+const FADE_OUT_MS = 200;
 
 /** Prefijo de cada tipo de línea, igual que en la terminal de Claude Code. */
 function prefixOf(line: Line): string {
@@ -95,18 +102,18 @@ export class DialogueBox {
   private queue: Line[] = [];
   private cur: Line | undefined;
   private pos = 0;
-  private state: 'idle' | 'typing' | 'hold' = 'idle';
-  private typeTimer: number | undefined;
+  /** `entering`: la línea actual está entrando con su fundido. */
+  private state: 'idle' | 'entering' | 'hold' = 'idle';
+  private enterTimer: number | undefined;
+  private tickTimer: number | undefined;
   private holdTimer: number | undefined;
   private shownAt = 0;
   /** Historial visible encima de la línea actual. */
   private feed: Line[] = [];
-  /** Revelado progresivo de la línea que se está escribiendo (pinta sin reconstruir todo el DOM). */
-  private reveal: Reveal | undefined;
-  /** Fila de la línea actual y total de caracteres visibles que tiene (el Markdown renderizado es más corto que su fuente). */
+  /** Fila de la línea actual. */
   private curRow: HTMLElement | undefined;
-  private total = 0;
-  private ticks = 0;
+  /** Fundido de salida en curso al limpiar (se cancela si llega algo nuevo antes de que acabe). */
+  private fadeOut: Animation | undefined;
   /** true mientras hay un campo de texto abierto: el historial se oculta para no quedar debajo del input. */
   private feedHidden = false;
 
@@ -119,7 +126,7 @@ export class DialogueBox {
     return this.queue.length;
   }
 
-  /** Muestra una línea de golpe (sin máquina de escribir) y vacía la cola. */
+  /** Muestra una línea sin animación de entrada y vacía la cola. */
   setInstant(line: Line | undefined): void {
     this.stopTimers();
     this.queue = [];
@@ -128,7 +135,18 @@ export class DialogueBox {
     this.shownAt = performance.now();
     this.feedHidden = false;
     // Sin línea = se limpia la pantalla; con línea (avisos, menús) el historial se conserva detrás.
-    if (!line) this.feed = [];
+    if (!line) {
+      this.feed = [];
+      if (this.fadeAway()) {
+        this.els.root.dataset.kind = 'none';
+        this.els.root.classList.remove('error');
+        this.els.who.textContent = '';
+        this.els.more.hidden = true;
+        this.hooks.onLine(line);
+        this.hooks.onSpeaking(false);
+        return;
+      }
+    }
     this.render(line, true);
     this.els.more.hidden = true;
     this.hooks.onLine(line);
@@ -166,11 +184,10 @@ export class DialogueBox {
     else if (this.state === 'hold') this.pump();
   }
 
-  /** Clic / Espacio: completa la línea que se escribe o pasa a la siguiente. */
+  /** Clic / Espacio: completa el fundido de la línea actual o pasa a la siguiente. */
   advance(): void {
-    if (this.state === 'typing' && this.cur) {
-      this.pos = this.total;
-      this.paint();
+    if (this.state === 'entering' && this.cur) {
+      this.curRow?.classList.add('fr-now');
       this.finish();
     } else if (this.queue.length) {
       this.next();
@@ -216,28 +233,19 @@ export class DialogueBox {
     if (this.cur && this.cur.text) this.feed = [...this.feed, this.cur].slice(-FEED_MAX);
     this.feedHidden = false;
     this.cur = line;
-    this.pos = 0;
-    this.state = 'typing';
+    this.state = 'entering';
     this.shownAt = performance.now();
     this.hooks.onLine(line);
     this.hooks.onSpeaking(line.kind === 'agent');
-    this.ticks = 0;
-    this.render(line, false);
+    const blocks = this.render(line, false);
     this.els.more.hidden = true;
-    this.tick();
-  }
-
-  private tick(): void {
-    const l = this.cur;
-    if (!l) return;
-    const fast = l.kind === 'tool' || l.kind === 'result' || l.kind === 'system' || l.kind === 'narr';
-    // Escribir un mensaje largo no debe tardar minutos: el paso crece con el tamaño para que dure ~3 s como mucho.
-    const step = fast ? 3 : Math.max(1, Math.ceil(this.total / 130));
-    this.pos = Math.min(this.total, this.pos + step);
-    this.paint();
-    if (l.kind === 'agent' && ++this.ticks % 3 === 0) this.hooks.onTick();
-    if (this.pos >= this.total) this.finish();
-    else this.typeTimer = window.setTimeout(() => this.tick(), fast ? 14 : 24);
+    // La línea entra completa; solo se espera a que termine su fundido (y el escalonado de sus bloques).
+    const dur = reducedMotion() ? 0 : FADE_MS + Math.min(blocks, STAGGER_MAX) * STAGGER_MS;
+    if (line.kind === 'agent' && dur) {
+      this.hooks.onTick();
+      this.tickTimer = window.setInterval(() => this.hooks.onTick(), 160);
+    }
+    this.enterTimer = window.setTimeout(() => this.finish(), dur);
   }
 
   private finish(): void {
@@ -274,12 +282,20 @@ export class DialogueBox {
     }, wait);
   }
 
-  private paint(): void {
+  /** Funde la pantalla antes de vaciarla. false si no hay nada que fundir (o se pidió menos movimiento). */
+  private fadeAway(): boolean {
     const box = this.els.said;
-    // Si quien lee subió con la rueda para releer, no se le arrastra hacia abajo.
-    const follow = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
-    this.reveal?.show(this.pos);
-    if (follow) box.scrollTop = box.scrollHeight;
+    if (!box.childElementCount || reducedMotion() || typeof box.animate !== 'function') return false;
+    this.fadeOut?.cancel();
+    const a = box.animate([{ opacity: 1 }, { opacity: 0 }], { duration: FADE_OUT_MS, easing: 'ease-in', fill: 'forwards' });
+    this.fadeOut = a;
+    a.onfinish = () => {
+      if (this.fadeOut !== a) return;
+      this.fadeOut = undefined;
+      box.replaceChildren();
+      a.cancel();
+    };
+    return true;
   }
 
   private row(line: Line, current: boolean): HTMLElement {
@@ -297,71 +313,52 @@ export class DialogueBox {
     const fa = line.file ? fileActions(line.file, line.line) : null;
     if (fa) row.append(fa);
     if (current) {
-      this.reveal = makeReveal(tx);
-      this.total = this.reveal.total;
+      // Cada bloque de una respuesta (párrafo, lista, tabla, código) entra un poco después que el anterior.
+      if (line.kind === 'agent') {
+        Array.from(tx.children).forEach((b, i) => (b as HTMLElement).style.setProperty('--i', String(Math.min(i, STAGGER_MAX))));
+      }
       this.curRow = row;
     }
     return row;
   }
 
-  /** `all`: la línea actual se muestra entera; si no, hasta `this.pos` caracteres (escritura en curso). */
-  private render(line: Line | undefined, all: boolean): void {
+  /**
+   * Repinta historial + línea actual. `all`: sin animación de entrada (avisos, menús, al volver de un campo de texto).
+   * Devuelve cuántos bloques tiene la línea actual (para saber cuánto dura su entrada escalonada).
+   */
+  private render(line: Line | undefined, all: boolean): number {
+    // Lo nuevo reemplaza a lo que se estaba desvaneciendo.
+    if (this.fadeOut) {
+      const a = this.fadeOut;
+      this.fadeOut = undefined;
+      a.cancel();
+    }
     this.els.root.dataset.kind = line?.kind ?? 'none';
     this.els.root.classList.toggle('error', !!line?.error);
     this.els.who.textContent = T(line?.who ?? '');
-    this.reveal = undefined;
     this.curRow = undefined;
-    this.total = 0;
     const rows = this.feedHidden ? [] : this.feed.map((l) => this.row(l, false));
-    // Una línea vacía solo se dibuja si se está escribiendo (si no, el prefijo quedaría suelto).
-    if (line && (line.text !== '' || this.state === 'typing')) rows.push(this.row(line, true));
+    // Una línea vacía solo se dibuja si está entrando (si no, el prefijo quedaría suelto).
+    if (line && (line.text !== '' || this.state === 'entering')) rows.push(this.row(line, true));
+    // TypeScript no ve que row() asigna this.curRow por dentro tras el "= undefined" de arriba.
+    const cur = this.curRow as HTMLElement | undefined;
+    // Solo entra con fundido una línea nueva; repintar la que ya estaba (p. ej. al cerrar un campo de texto) no la repite.
+    if (all || this.state !== 'entering') cur?.classList.add('fr-now');
     this.els.said.replaceChildren(...rows);
-    if (all) this.pos = this.total;
-    // row() asigna this.reveal por dentro; TypeScript no lo ve tras el "= undefined" de arriba y lo da por vacío.
-    (this.reveal as Reveal | undefined)?.show(this.pos);
     // Una línea nueva siempre se ve: el panel baja hasta ella.
     this.els.said.scrollTop = this.els.said.scrollHeight;
     if (all) this.readFromStart();
+    return cur?.querySelector('.tx')?.childElementCount ?? 0;
   }
 
   private stopTimers(): void {
-    if (this.typeTimer !== undefined) window.clearTimeout(this.typeTimer);
+    if (this.enterTimer !== undefined) window.clearTimeout(this.enterTimer);
+    if (this.tickTimer !== undefined) window.clearInterval(this.tickTimer);
     if (this.holdTimer !== undefined) window.clearTimeout(this.holdTimer);
-    this.typeTimer = undefined;
+    this.enterTimer = undefined;
+    this.tickTimer = undefined;
     this.holdTimer = undefined;
   }
-}
-
-interface Reveal {
-  total: number;
-  show(n: number): void;
-}
-
-/**
- * Deja visibles solo los primeros `n` caracteres de texto de `root`, recorriendo sus nodos de texto. Así la escritura
- * progresiva funciona igual con texto plano que con Markdown ya renderizado (listas, tablas, código…) sin volver a
- * analizarlo en cada paso.
- */
-function makeReveal(root: HTMLElement): Reveal {
-  const nodes: Text[] = [];
-  const full: string[] = [];
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-    nodes.push(n as Text);
-    full.push((n as Text).data);
-  }
-  const total = full.reduce((s, t) => s + t.length, 0);
-  return {
-    total,
-    show(n) {
-      let left = n;
-      nodes.forEach((node, i) => {
-        const t = full[i];
-        node.data = left >= t.length ? t : t.slice(0, Math.max(0, left));
-        left -= t.length;
-      });
-    },
-  };
 }
 
 /** Panel de registro: toda la conversación, con scroll. */

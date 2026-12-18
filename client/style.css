@@ -226,27 +226,42 @@ button { font: inherit; color: inherit; }
 }
 /* Lo más nuevo queda abajo como en una terminal; con margin-top:auto (y no justify-content:flex-end) el scroll llega hasta arriba. */
 .said > :first-child { margin-top: auto; }
-.fr { flex: none; display: flex; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--fg); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
-.fr .pre { flex: none; white-space: pre; font-weight: 600; color: var(--red); }
+/* Paleta del chat: neutros tipo zinc y un solo acento índigo, sin reglas gruesas. Vive en sus propias variables para
+   que el resto de la página conserve su estilo de imprenta. */
+.said, #backlog {
+  --c-fg: #18181b; --c-text: #27272a; --c-muted: #71717a; --c-faint: #a1a1aa; --c-line: #e4e4e7; --c-surface: #f4f4f5;
+  --c-accent: #4f46e5; --c-accent-soft: color-mix(in srgb, #6366f1 10%, transparent); --c-ok: #059669; --c-warn: #d97706; --c-err: #dc2626;
+  --f-chat: 'Inter', 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Noto Serif SC', sans-serif;
+}
+:root[data-theme='dark'] .said, :root[data-theme='dark'] #backlog {
+  --c-fg: #fafafa; --c-text: #e4e4e7; --c-muted: #a1a1aa; --c-faint: #71717a; --c-line: #27272a; --c-surface: #18181b;
+  --c-accent: #a5b4fc; --c-accent-soft: color-mix(in srgb, #818cf8 14%, transparent); --c-ok: #34d399; --c-warn: #fbbf24; --c-err: #f87171;
+}
+.fr { flex: none; display: flex; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--c-line); color: var(--c-text); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+.fr .pre { flex: none; white-space: pre; font-weight: 500; color: var(--c-faint); }
 .fr .tx { min-width: 0; flex: 1; }
 /* Enlaces a VS Code (solo cuando ATALAYA está incrustado en su webview): botones planos que se invierten a azul. */
 .vsc-file { flex: none; display: inline-flex; gap: 6px; align-items: flex-start; white-space: nowrap; }
 .vsc-act { margin: 0; padding: 1px 8px; cursor: pointer; background: transparent; color: var(--blue); border: 2px solid var(--blue); border-radius: var(--r-sm); font: 600 12px/1.4 var(--f-mono); transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
 .vsc-act:hover, .vsc-act:focus-visible { background: var(--blue); color: var(--onblue); }
-.fr.k-agent .tx { font-family: var(--f-serif); font-size: 16px; line-height: 1.55; }
+.fr.k-agent { padding: 14px 0; }
+.fr.k-agent .pre { color: var(--c-accent); }
+.fr.k-agent .tx { font-family: var(--f-chat); font-size: 15px; line-height: 1.65; color: var(--c-text); }
 .fr.k-agent .tx.md { white-space: normal; }
-/* Las respuestas del agente llevan una barra roja a la izquierda: se distinguen de un vistazo de tus mensajes (azules). */
-.fr.k-agent { border-left: 5px solid var(--red); padding-left: 12px; }
-.fr.k-user .pre, .fr.k-user .tx { color: var(--blue); font-weight: 600; }
-.fr.k-tool { font-size: 13px; }
-.fr.k-tool .pre { color: var(--fg); margin-right: -10px; }
-.fr.k-tool .tx { color: var(--muted); }
+/* Tus mensajes: una burbuja tenue con el acento, para distinguirlos de las respuestas sin colores fuertes. */
+.fr.k-user { padding: 8px 0; }
+.fr.k-user .pre { display: none; }
+.fr.k-user .tx { flex: 0 1 auto; margin-left: auto; max-width: 85%; padding: 8px 14px; border-radius: 14px 14px 4px 14px; background: var(--c-accent-soft); color: var(--c-fg); font-family: var(--f-chat); font-weight: 500; }
+.fr.k-tool, .fr.k-result { border-bottom-color: transparent; padding: 3px 0; }
+.fr.k-tool { font-size: 12.5px; }
+.fr.k-tool .pre { color: var(--c-muted); margin-right: -10px; }
+.fr.k-tool .tx { color: var(--c-faint); }
 .fr.k-tool .tx::before { content: '('; }
 .fr.k-tool .tx::after { content: ')'; }
-.fr.k-result { font-size: 13px; color: var(--muted); }
-.fr.k-result .pre { color: var(--muted); }
-.fr.k-system .tx, .fr.k-narr .tx { font-style: italic; }
-.fr.error .tx { color: var(--red); font-weight: 600; }
+.fr.k-result { font-size: 12.5px; color: var(--c-faint); }
+.fr.k-result .pre { color: var(--c-faint); }
+.fr.k-system .tx, .fr.k-narr .tx { font-style: italic; color: var(--c-muted); }
+.fr.error .tx { color: var(--c-err); font-weight: 500; }
 /* Lo ya escrito se compacta (1 línea por herramienta, 2 por resultado, 4 por indicación tuya) para que quepa más historial.
    Las respuestas del agente NO se recortan: llevan formato (listas, tablas, código) que cortado no se entiende. */
 .fr:not(.cur).k-tool .tx, .fr:not(.cur).k-result .tx, .fr:not(.cur).k-user .tx {
@@ -255,49 +270,45 @@ button { font: inherit; color: inherit; }
 .fr:not(.cur).k-tool .tx { -webkit-line-clamp: 1; line-clamp: 1; }
 .fr:not(.cur).k-result .tx { -webkit-line-clamp: 2; line-clamp: 2; }
 
-/* Markdown de las respuestas del agente (panel y registro). Solo variables: sirve igual en claro y oscuro. */
+/* Markdown de las respuestas del agente (panel y registro): tipografía limpia, un acento y superficies tenues. */
 .md { white-space: normal; }
 .md > :first-child { margin-top: 0; }
 .md > :last-child { margin-bottom: 0; }
-.md p { margin: 0 0 .7em; }
-/* Color del Markdown: solo variables del tema (rojo, azul, verde, ámbar) mezcladas con transparencia, así sirve igual en claro y oscuro.
-   Rojo = énfasis y títulos, azul = código y enlaces, verde = cursiva, ámbar = citas. */
-.md strong { font-weight: 700; color: var(--red); }
-.md em { color: var(--ok); }
-.md a { color: var(--blue); text-underline-offset: 2px; word-break: break-all; }
-.md a:hover { background: var(--blue); color: var(--onblue); }
-.md s { color: var(--muted); }
-.md .md-h { margin: 1.1em 0 .45em; font-family: var(--f-cond); font-weight: 700; line-height: 1.15; text-transform: uppercase; letter-spacing: .02em; }
-.md .md-h1 { font-size: 1.55em; padding: .15em .4em .2em; border-radius: var(--r-sm); color: var(--onblue); background: var(--blue); border-bottom: 3px solid var(--red); }
-.md .md-h2 { font-size: 1.3em; padding: .05em 0 .15em .5em; border-left: 6px solid var(--blue); border-bottom: 1px solid var(--fg); }
-.md .md-h3 { font-size: 1.12em; color: var(--red); padding-left: .5em; border-left: 6px solid var(--red); }
-.md .md-h4, .md .md-h5, .md .md-h6 { font-size: 1em; color: var(--blue); letter-spacing: .08em; }
-.md ul, .md ol { margin: 0 0 .7em; padding-left: 1.6em; }
-.md li { margin: .15em 0; padding-left: .2em; }
+.md p { margin: 0 0 .75em; }
+.md strong { font-weight: 600; color: var(--c-fg); }
+.md em { font-style: italic; }
+.md a { color: var(--c-accent); text-decoration-color: color-mix(in srgb, var(--c-accent) 40%, transparent); text-underline-offset: 3px; word-break: break-all; }
+.md a:hover { text-decoration-color: currentColor; }
+.md s { color: var(--c-faint); }
+.md .md-h { margin: 1.3em 0 .5em; font-family: var(--f-chat); font-weight: 600; line-height: 1.3; letter-spacing: -.01em; color: var(--c-fg); }
+.md .md-h1 { font-size: 1.4em; }
+.md .md-h2 { font-size: 1.22em; padding-bottom: .3em; border-bottom: 1px solid var(--c-line); }
+.md .md-h3 { font-size: 1.08em; }
+.md .md-h4, .md .md-h5, .md .md-h6 { font-size: .95em; color: var(--c-muted); }
+.md ul, .md ol { margin: 0 0 .75em; padding-left: 1.5em; }
+.md li { margin: .2em 0; padding-left: .25em; }
 .md li > p { margin-bottom: .3em; }
 .md li > ul, .md li > ol { margin: .2em 0 .2em; }
-.md ul > li::marker { color: var(--red); }
-.md li li > ul > li::marker, .md ul ul > li::marker { color: var(--blue); }
-.md ol > li::marker { color: var(--red); font-family: var(--f-mono); font-weight: 600; }
+.md ul > li::marker, .md ol > li::marker { color: var(--c-faint); }
+.md ol > li::marker { font-variant-numeric: tabular-nums; }
 .md li.task { list-style: none; position: relative; }
-.md li.task::before { content: attr(data-box); position: absolute; left: -1.5em; color: var(--red); font-family: var(--f-mono); }
-.md li.task.done { color: var(--muted); }
-.md blockquote { margin: 0 0 .7em; padding: .4em 14px; border-radius: 0 var(--r-sm) var(--r-sm) 0; border-left: 4px solid var(--warn); background: color-mix(in srgb, var(--warn) 12%, transparent); color: var(--fg); }
-.md hr { margin: 1em 0; border: 0; border-top: 3px solid var(--red); }
-.md .md-ic { padding: .08em .35em; border-radius: 4px; border: 1px solid var(--blue); background: color-mix(in srgb, var(--blue) 12%, transparent); color: var(--blue); font-family: var(--f-mono); font-size: .86em; overflow-wrap: anywhere; }
-.md .md-code { position: relative; margin: 0 0 .8em; padding: 12px 14px; border-radius: var(--r); border: 3px solid var(--fg); border-left: 8px solid var(--blue); background: color-mix(in srgb, var(--blue) 7%, var(--bg)); overflow-x: auto; font-family: var(--f-mono); font-size: 13px; line-height: 1.5; white-space: pre; tab-size: 4; }
-.md .md-code[data-lang]::before { content: attr(data-lang); position: absolute; top: 0; right: 0; padding: 1px 8px; border-radius: 0 0 0 var(--r-sm); background: var(--red); color: #fff; font-size: 11px; letter-spacing: .1em; text-transform: uppercase; }
-.md .md-code code { font: inherit; color: var(--fg); }
+.md li.task::before { content: attr(data-box); position: absolute; left: -1.5em; color: var(--c-accent); font-family: var(--f-mono); }
+.md li.task.done { color: var(--c-faint); }
+.md blockquote { margin: 0 0 .75em; padding: .1em 0 .1em 14px; border-left: 2px solid var(--c-line); color: var(--c-muted); }
+.md hr { margin: 1.2em 0; border: 0; border-top: 1px solid var(--c-line); }
+.md .md-ic { padding: .1em .38em; border-radius: 5px; background: var(--c-surface); color: var(--c-fg); font-family: var(--f-mono); font-size: .85em; overflow-wrap: anywhere; }
+.md .md-code { position: relative; margin: 0 0 .85em; padding: 14px 16px; border-radius: 10px; border: 1px solid var(--c-line); background: var(--c-surface); overflow-x: auto; font-family: var(--f-mono); font-size: 13px; line-height: 1.55; white-space: pre; tab-size: 4; }
+.md .md-code[data-lang]::before { content: attr(data-lang); position: absolute; top: 6px; right: 10px; color: var(--c-faint); font-size: 11px; letter-spacing: .04em; }
+.md .md-code code { font: inherit; color: var(--c-fg); }
 /* El código dentro de un bloque no lleva la cajita del código en línea. */
 .md .md-code .md-ic { padding: 0; border: 0; background: none; color: inherit; }
-.md .md-table { margin: 0 0 .8em; overflow-x: auto; border: 3px solid var(--fg); border-radius: var(--r); }
+.md .md-table { margin: 0 0 .85em; overflow-x: auto; border: 1px solid var(--c-line); border-radius: 10px; }
 /* Dentro de la caja redondeada la tabla no repite el marco exterior (sus celdas del borde quedarían en las esquinas). */
 .md .md-table table { border-style: hidden; }
-.md table { border-collapse: collapse; width: 100%; font-family: var(--f-mono); font-size: 13px; line-height: 1.4; }
-.md th, .md td { padding: 6px 10px; border: 1px solid var(--fg); text-align: left; vertical-align: top; }
-.md th { background: var(--blue); color: var(--onblue); font-family: var(--f-cond); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; }
-.md tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--red) 8%, transparent); }
-.md td:first-child { color: var(--red); font-weight: 600; }
+.md table { border-collapse: collapse; width: 100%; font-family: var(--f-chat); font-size: 13.5px; line-height: 1.45; }
+.md th, .md td { padding: 8px 12px; border: 1px solid var(--c-line); border-width: 0 0 1px; text-align: left; vertical-align: top; }
+.md th { background: var(--c-surface); color: var(--c-muted); font-weight: 600; font-size: 12.5px; white-space: nowrap; }
+.md tbody tr:last-child td { border-bottom: 0; }
 
 /* Campo para rutas y textos de la forja: el mismo gesto tipográfico que el buscador de la referencia. */
 #say {
@@ -308,15 +319,16 @@ button { font: inherit; color: inherit; }
 
 #backlog { position: absolute; inset: 0; z-index: 5; padding: 0 0 8px; overflow-y: auto; background: var(--bg); cursor: pointer; user-select: text; scrollbar-width: thin; }
 .bl-head { position: sticky; top: 0; padding: 22px 0 12px; background: var(--bg); color: var(--red); font-weight: 600; letter-spacing: .12em; text-transform: uppercase; border-bottom: 3px solid var(--fg); }
-.bl-row { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 10px 0; border-bottom: 1px solid var(--fg); }
-.bl-who { flex: 0 0 120px; color: var(--muted); font-size: 12px; letter-spacing: .06em; text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bl-row { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 12px 0; border-bottom: 1px solid var(--c-line); color: var(--c-text); }
+.bl-who { flex: 0 0 120px; color: var(--c-faint); font-size: 12px; letter-spacing: .06em; text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bl-text { flex: 1 1 260px; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .bl-text.md { white-space: normal; }
-.bl-row.k-agent .bl-who { color: var(--red); font-weight: 600; }
-.bl-row.k-agent .bl-text { font-family: var(--f-serif); font-size: 16px; }
-.bl-row.k-user .bl-who, .bl-row.k-user .bl-text { color: var(--blue); }
-.bl-row.k-tool .bl-text, .bl-row.k-result .bl-text { color: var(--muted); font-size: 13px; }
-.bl-row.error .bl-text { color: var(--red); }
+.bl-row.k-agent .bl-who { color: var(--c-accent); font-weight: 600; }
+.bl-row.k-agent .bl-text { font-family: var(--f-chat); font-size: 15px; line-height: 1.65; }
+.bl-row.k-user .bl-who { color: var(--c-accent); }
+.bl-row.k-user .bl-text { font-family: var(--f-chat); font-weight: 500; color: var(--c-fg); }
+.bl-row.k-tool .bl-text, .bl-row.k-result .bl-text { color: var(--c-faint); font-size: 12.5px; }
+.bl-row.error .bl-text { color: var(--c-err); }
 
 /* ---------------------------------------------------------------- comandos: botón flotante y su panel */
 
@@ -703,7 +715,8 @@ button { font: inherit; color: inherit; }
 @keyframes rise { from { opacity: 0; transform: translateY(18px); } }
 @keyframes draw { from { transform: scaleX(0); } }
 @keyframes nav-in { from { opacity: 0; transform: translateY(-100%); } }
-@keyframes line-in { from { opacity: 0; transform: translateY(10px); } }
+@keyframes line-in { from { opacity: 0; } }
+@keyframes block-in { from { opacity: 0; transform: translateY(4px); } }
 
 /* Entrada de la página: la barra baja, la regla gruesa se "dibuja" de izquierda a derecha y el resto sube escalonado.
    `backwards` (y no `both`) para no dejar capas de composición activas después: el panel sticky y el menú "/" siguen igual. */
@@ -716,8 +729,14 @@ button { font: inherit; color: inherit; }
 .district { animation: rise .8s var(--ease) .36s backwards; }
 .work { animation: rise .9s var(--ease) .42s backwards; }
 .foot { animation: rise .8s var(--ease) .55s backwards; }
-/* Cada línea nueva del diálogo llega desde abajo con un fundido. */
-.fr-in { animation: line-in .45s var(--ease) backwards; }
+/* Cada línea nueva del diálogo entra completa con un fundido; en las respuestas del agente, bloque a bloque (--i lo pone
+   dialogue.ts: 70 ms entre bloques). `.fr-now` la muestra ya terminada (clic para saltar, avisos, repintados). */
+.fr-in { animation: line-in .48s ease-out backwards; }
+.fr-in.k-agent { animation: none; }
+.fr-in.k-agent .pre { animation: line-in .48s ease-out backwards; }
+.fr-in.k-agent .tx.md > * { animation: block-in .48s var(--ease) calc(var(--i, 0) * 70ms) backwards; }
+.fr-in.k-agent .tx:not(.md) { animation: line-in .48s ease-out backwards; }
+.fr-now, .fr-now * { animation: none !important; }
 
 /* El cambio de tema o de chino funde la página entera (View Transitions), más lento que el valor por defecto. */
 ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .45s; animation-timing-function: ease; }
