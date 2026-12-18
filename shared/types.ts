@@ -90,6 +90,10 @@ export interface DialogueEntry {
   text: string;
   tool?: string;
   error?: boolean;
+  /** Ruta del archivo que toca una herramienta de archivo (Read, Write, Edit…), tal como la da Claude Code. */
+  file?: string;
+  /** Línea donde empieza (solo `Read` con `offset`). */
+  line?: number;
 }
 
 export interface HistoryItem {
