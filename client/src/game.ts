@@ -161,7 +161,8 @@ export function startGame(): void {
         return { who: name, kind: 'agent', text: e.text };
       case 'tool': {
         const tool = e.tool ?? 'TOOL';
-        return { who: `▶ ${tool.toUpperCase()}`, kind: 'tool', text: e.text.startsWith(`${tool}:`) ? e.text.slice(tool.length + 1).trim() : e.text };
+        const text = e.text.startsWith(`${tool}:`) ? e.text.slice(tool.length + 1).trim() : e.text;
+        return { who: `▶ ${tool.toUpperCase()}`, kind: 'tool', text, ...(e.file ? { file: e.file, line: e.line } : {}) };
       }
       case 'result':
         return { who: '↳', kind: 'result', text: e.text, error: e.error };

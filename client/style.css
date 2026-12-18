@@ -229,6 +229,10 @@ button { font: inherit; color: inherit; }
 .fr { flex: none; display: flex; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--fg); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
 .fr .pre { flex: none; white-space: pre; font-weight: 600; color: var(--red); }
 .fr .tx { min-width: 0; flex: 1; }
+/* Enlaces a VS Code (solo cuando ATALAYA está incrustado en su webview): botones planos que se invierten a azul. */
+.vsc-file { flex: none; display: inline-flex; gap: 6px; align-items: flex-start; white-space: nowrap; }
+.vsc-act { margin: 0; padding: 1px 8px; cursor: pointer; background: transparent; color: var(--blue); border: 2px solid var(--blue); border-radius: var(--r-sm); font: 600 12px/1.4 var(--f-mono); transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
+.vsc-act:hover, .vsc-act:focus-visible { background: var(--blue); color: var(--onblue); }
 .fr.k-agent .tx { font-family: var(--f-serif); font-size: 16px; line-height: 1.55; }
 .fr.k-agent .tx.md { white-space: normal; }
 /* Las respuestas del agente llevan una barra roja a la izquierda: se distinguen de un vistazo de tus mensajes (azules). */

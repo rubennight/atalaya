@@ -4,6 +4,7 @@ import type { DialogueKind } from '../../../shared/types.ts';
 import { renderMarkdownInto } from './markdown.ts';
 import { T } from './zh.ts';
 import { setShown } from './motion.ts';
+import { fileActions } from './vscode.ts';
 
 export type LineKind = DialogueKind | 'narr';
 
@@ -12,6 +13,9 @@ export interface Line {
   kind: LineKind;
   text: string;
   error?: boolean;
+  /** Archivo que toca una herramienta (para abrirlo en VS Code). */
+  file?: string;
+  line?: number;
 }
 
 export interface DialogueHooks {
@@ -290,6 +294,8 @@ export class DialogueBox {
     if (line.kind === 'agent') renderMarkdownInto(tx, line.text);
     else tx.textContent = line.text;
     row.append(pre, tx);
+    const fa = line.file ? fileActions(line.file, line.line) : null;
+    if (fa) row.append(fa);
     if (current) {
       this.reveal = makeReveal(tx);
       this.total = this.reveal.total;
@@ -410,6 +416,8 @@ export class Backlog {
       if (l.kind === 'agent') renderMarkdownInto(text, l.text);
       else text.textContent = l.text;
       row.append(who, text);
+      const fa = l.file ? fileActions(l.file, l.line) : null;
+      if (fa) row.append(fa);
       this.el.append(row);
     }
     if (stick) this.el.scrollTop = this.el.scrollHeight;
