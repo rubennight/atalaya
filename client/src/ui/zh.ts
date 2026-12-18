@@ -8,7 +8,7 @@ export const LABEL_ZH: Record<string, string> = {
   AJUSTES: '设置', 'ACCIONES DEL AGENTE': '操作', VOLVER: '返回', 'MÁS': '更多', APROBAR: '批准', RECHAZAR: '拒绝', TERMINAL: '终端',
   ASUMIR: '接管', APAGAR: '关闭', CARPETA: '文件夹', RETOMAR: '恢复', CREAR: '创建', INVOCAR: '召唤', ABRIR: '打开', SONIDO: '声音',
   AUTO: '自动', CHINO: '中文', 'ESPAÑOL': '西班牙语', IDIOMA: '语言', TEMA: '主题', REGISTRO: '日志', ESTADO: '状态', 'SÍ': '是', NO: '否', CANCELAR: '取消', USUARIO: '用户', PROYECTO: '项目',
-  HEREDAR: '继承', SONNET: '均衡', OPUS: '最强', HAIKU: '快速', TODAS: '全部', LECTURA: '只读', 'CÓDIGO': '代码', WEB: '网络', FORJAR: '锻造',
+  HEREDAR: '继承', SONNET: '均衡', OPUS: '最强', HAIKU: '快速', TODAS: '全部', LECTURA: '只读', 'CÓDIGO': '代码', WEB: '网络', FORJAR: '锻造', CEREBRO: '脑',
   '(vacío)': '（空）', '(nada)': '（无）',
 };
 
@@ -21,6 +21,7 @@ export const HINT_ZH: Record<string, string> = {
   'Abre Claude Code en una carpeta, o retoma una conversación anterior.': '在某个文件夹打开 Claude Code，或继续之前的对话。',
   'Sonido, tema claro/oscuro, avance automático y registro.': '声音、浅色/深色主题、自动播放和日志。',
   'Regresar al menú anterior.': '返回上一级菜单。',
+  'La memoria de Claude Code en 3D: notas, proyectos y lo que tocan los agentes.': 'Claude Code 的记忆（3D）：笔记、项目以及智能体正在使用的内容。',
   'No hay sesiones abiertas': '没有打开的会话',
   'Envía Enter: acepta la opción marcada por defecto': '发送回车：接受默认选项。',
   'Envía Esc: rechaza o cancela': '发送 Esc：拒绝或取消。',

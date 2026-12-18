@@ -91,6 +91,20 @@ guiones, el modelo desconocido hereda el de la sesión, y las herramientas o cam
 * **Enter** envía, **Shift+Enter** hace salto de línea. El mensaje se entrega siempre de una sola vez: si tiene varias líneas
   o más de 80 caracteres llega a Claude Code como un único pegado, y el Enter va aparte (nunca en cachitos).
 
+### Cerebro 脑
+
+* **CEREBRO** (botón de la barra, tecla **B** o el menú ACCIONES) abre la memoria de Claude Code en 3D: en el hemisferio
+  izquierdo las notas de `~/.claude/projects/*/memory/` (con su `MEMORY.md`) y los `CLAUDE.md`; en el derecho las carpetas
+  de proyecto y sus agentes en hanzi. Arrastra para girar, clic para abrir una nota (su texto, sus `[[enlaces]]` y quién
+  la enlaza), **F** vuelve a encuadrar.
+* Para que no se amontone: pestañas por proyecto, filtros por tipo (reglas, proyecto, usuario, referencias, instrucciones,
+  agentes), **Solo lo vivo**, búsqueda y **Agrupar** por proyecto o por tipo, que pliega cada grupo en un racimo con su
+  número. Los filtros se recuerdan.
+* **En vivo**: cuando un agente lee, edita o escribe un archivo (se saca de su transcript, sin hooks) la línea y el anillo
+  de la nota laten en azul, ámbar o verde; los archivos que no son memoria aparecen un rato junto al agente.
+* **MÉDICO**: avisa de enlaces rotos, notas fuera del índice, entradas del índice sin archivo, `MEMORY.md` de más de 200
+  líneas (Claude solo lee esas) y notas sin tipo o sin descripción. Es **solo lectura**: ATALAYA no escribe en tu memoria.
+
 ### Paneles y movimiento
 
 * **ACCIONES** es un botón flotante: al pulsarlo (o con **P**) despliega el menú encima de la página; Esc o un clic fuera
@@ -159,6 +173,8 @@ test/     node:test — parser, tail, registro, mundo, terminales (con node-pty 
 * Nada sale de tu equipo; no se leen credenciales. Los textos del diálogo se limpian y se enmascaran claves y tokens
   conocidos, pero el LOG puede mostrar contenido de tus conversaciones: es tu máquina, pero cuidado al compartir pantalla.
 * Los terminales abiertos por ATALAYA **mueren al detener el servidor**.
+* El CEREBRO solo lee la memoria de Claude Code; el navegador pide las notas por un id opaco (nunca una ruta) y su texto
+  pasa por el mismo enmascarado de secretos.
 
 ## Variables de entorno
 

@@ -1,5 +1,5 @@
 // Comunicación con el servidor: snapshot en vivo (SSE), llamadas JSON, diálogo de un agente y terminal.
-import type { DialogueEntry, Snapshot } from '../../shared/types.ts';
+import type { DialogueEntry, Snapshot, Touch } from '../../shared/types.ts';
 
 export class ApiError extends Error {
   readonly status: number;
@@ -116,5 +116,30 @@ export function openPty(ptyId: string, h: PtyHandlers): () => void {
   es.addEventListener('reset', (ev) => h.reset(JSON.parse((ev as MessageEvent<string>).data) as string));
   es.addEventListener('data', (ev) => h.data(JSON.parse((ev as MessageEvent<string>).data) as string));
   es.addEventListener('exit', (ev) => h.exit((JSON.parse((ev as MessageEvent<string>).data) as { code: number }).code));
+  return () => es.close();
+}
+
+export interface BrainStreamHandlers {
+  init(touches: Touch[]): void;
+  touch(t: Touch): void;
+}
+
+/** Sigue los archivos que tocan los agentes (CEREBRO). Devuelve la función que lo cierra. */
+export function openBrainStream(h: BrainStreamHandlers): () => void {
+  const es = new EventSource('/api/brain/stream');
+  es.addEventListener('init', (ev) => {
+    try {
+      h.init((JSON.parse((ev as MessageEvent<string>).data) as { touches: Touch[] }).touches);
+    } catch {
+      // dato dañado: se espera el siguiente
+    }
+  });
+  es.addEventListener('touch', (ev) => {
+    try {
+      h.touch(JSON.parse((ev as MessageEvent<string>).data) as Touch);
+    } catch {
+      // dato dañado: se ignora
+    }
+  });
   return () => es.close();
 }

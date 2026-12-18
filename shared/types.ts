@@ -130,3 +130,66 @@ export interface AgentDefInput {
   model?: string;
   tools?: string[];
 }
+
+// ---------------------------------------------------------------- CEREBRO: la memoria de Claude Code
+
+/** Tipo de una nota: los cuatro de la memoria de Claude Code, más los CLAUDE.md, el índice MEMORY.md y lo que no se reconoce. */
+export type NoteType = 'user' | 'feedback' | 'project' | 'reference' | 'instructions' | 'index' | 'unknown';
+
+export interface BrainNote {
+  /** `${cuenta}|${carpeta}|${archivo}`: el servidor lo busca en su propia lectura, nunca lo convierte en ruta. */
+  id: string;
+  name: string;
+  description: string;
+  type: NoteType;
+  /** id del BrainGroup. */
+  group: string;
+  /** Ruta absoluta: solo para emparejarla con los archivos que tocan los agentes (la API es local). */
+  path: string;
+  /** ids de las notas a las que apunta ([[x]] o, en un índice, sus enlaces), ya resueltos. */
+  links: string[];
+  /** true si MEMORY.md la lista, o si su carpeta no tiene MEMORY.md. */
+  indexed: boolean;
+  lines: number;
+  updatedAt: number;
+}
+
+/** Una carpeta de memoria (un proyecto) o la memoria global de una cuenta. */
+export interface BrainGroup {
+  id: string;
+  label: string;
+  cwd?: string;
+  account: string;
+}
+
+export type ProblemKind = 'broken-link' | 'not-indexed' | 'index-missing-file' | 'index-too-long' | 'no-description' | 'no-type';
+
+export interface BrainProblem {
+  kind: ProblemKind;
+  group: string;
+  noteId?: string;
+  text: string;
+  textZh: string;
+}
+
+export interface BrainMemory {
+  groups: BrainGroup[];
+  notes: BrainNote[];
+  problems: BrainProblem[];
+}
+
+export interface BrainNoteText {
+  id: string;
+  path: string;
+  text: string;
+}
+
+export type TouchAction = 'read' | 'edit' | 'write';
+
+/** Un archivo que un agente leyó o modificó, sacado de su transcript. */
+export interface Touch {
+  agentId: string;
+  action: TouchAction;
+  path: string;
+  at: number;
+}

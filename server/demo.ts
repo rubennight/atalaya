@@ -1,5 +1,5 @@
 // Modo demo (`npm run demo`): agentes y conversaciones ficticias para ver la interfaz sin sesiones reales.
-import type { AgentInfo, AgentStatus, DialogueEntry } from '../shared/types.ts';
+import type { AgentInfo, AgentStatus, DialogueEntry, BrainGroup, BrainMemory, BrainNote, BrainProblem, NoteType, ProblemKind, Touch, TouchAction } from '../shared/types.ts';
 import { baseName, hash32 } from '../shared/names.ts';
 
 interface DemoAgent {
@@ -179,3 +179,89 @@ export class Demo {
 }
 
 export const demoLocationName = (cwd: string): string => baseName(cwd);
+
+// ---------------------------------------------------------------- CEREBRO de la demo
+
+type DemoNote = [group: string, file: string, type: NoteType, description: string, links?: string[], indexed?: boolean];
+
+const DEMO_GROUPS: BrainGroup[] = [
+  { id: 'demo|~', label: 'GLOBAL', account: 'demo' },
+  { id: 'demo|neon-api', label: 'NEON-API', cwd: 'C:\\demo\\neon-api', account: 'demo' },
+  { id: 'demo|vapor-ui', label: 'VAPOR-UI', cwd: 'C:\\demo\\vapor-ui', account: 'demo' },
+  { id: 'demo|cyber-docs', label: 'CYBER-DOCS', cwd: 'C:\\demo\\cyber-docs', account: 'demo' },
+];
+
+const DEMO_NOTES: DemoNote[] = [
+  ['demo|~', 'CLAUDE.md', 'instructions', 'Instrucciones globales de la cuenta.'],
+  ['demo|~', 'responde-breve.md', 'user', 'Respuestas cortas y al grano.'],
+  ['demo|~', 'commits-en-espanol.md', 'feedback', ''],
+  ['demo|neon-api', 'MEMORY.md', 'index', '', ['sin-orm.md', 'pruebas-reales.md', 'auth-jwt.md', 'puerto-8080.md', 'panel-grafana.md', 'migraciones.md']],
+  ['demo|neon-api', 'sin-orm.md', 'feedback', 'SQL a mano: nada de ORM.', ['pruebas-reales.md']],
+  ['demo|neon-api', 'pruebas-reales.md', 'feedback', 'Las pruebas usan una base real, no mocks.', ['migraciones.md', 'semillas.md']],
+  ['demo|neon-api', 'auth-jwt.md', 'project', 'La autenticación va con JWT de 15 minutos.', ['sin-orm.md']],
+  ['demo|neon-api', 'puerto-8080.md', 'project', 'El servidor de desarrollo escucha en 8080.'],
+  ['demo|neon-api', 'panel-grafana.md', 'reference', 'Dónde están los paneles de métricas.'],
+  ['demo|neon-api', 'migraciones.md', 'project', 'Cada migración lleva su vuelta atrás.'],
+  ['demo|neon-api', 'deploy-viernes.md', 'feedback', 'No desplegar en viernes.', [], false],
+  ['demo|vapor-ui', 'MEMORY.md', 'index', '', ['tokens-color.md', 'sin-tailwind.md', 'figma.md']],
+  ['demo|vapor-ui', 'tokens-color.md', 'project', 'Los colores salen de tokens, nunca sueltos.', ['sin-tailwind.md']],
+  ['demo|vapor-ui', 'sin-tailwind.md', 'feedback', 'CSS propio con variables; sin Tailwind.'],
+  ['demo|vapor-ui', 'figma.md', 'reference', 'Archivo de Figma con los componentes.'],
+  ['demo|vapor-ui', 'usuario-diseña.md', 'user', 'Quien pide los cambios es diseñadora.', ['tokens-color.md']],
+  ['demo|cyber-docs', 'tono-docs.md', 'user', 'Tono cercano, segunda persona.'],
+  ['demo|cyber-docs', 'notas-sueltas.md', 'unknown', ''],
+];
+
+const demoPath = (group: string, file: string): string => {
+  const g = DEMO_GROUPS.find((x) => x.id === group)!;
+  return file === 'CLAUDE.md' && g.id === 'demo|~' ? 'C:\\demo\\.claude\\CLAUDE.md' : `${g.cwd ?? 'C:\\demo'}\\.memoria\\${file}`;
+};
+
+/** Memoria inventada para `npm run demo`: los cuatro proyectos de la demo y un problema de cada clase para el médico. */
+export function demoBrain(): BrainMemory {
+  const id = (group: string, file: string) => `${group}|${file}`;
+  const notes: BrainNote[] = DEMO_NOTES.map(([group, file, type, description, links = [], indexed = true]) => ({
+    id: id(group, file),
+    name: file.replace(/\.md$/, ''),
+    description,
+    type,
+    group,
+    path: demoPath(group, file),
+    links: links.map((l) => id(group, l)).filter((l) => DEMO_NOTES.some(([g, f]) => id(g, f) === l)),
+    indexed,
+    lines: 12,
+    updatedAt: Date.UTC(2026, 11, 1),
+  }));
+  const n = (file: string) => notes.find((x) => x.id.endsWith(`|${file}`))!;
+  const p = (kind: ProblemKind, note: BrainNote, text: string, textZh: string): BrainProblem => ({ kind, group: note.group, noteId: note.id, text, textZh });
+  const problems: BrainProblem[] = [
+    p('broken-link', n('pruebas-reales.md'), '[[semillas]] no existe', '[[semillas]] 不存在'),
+    p('not-indexed', n('deploy-viernes.md'), 'deploy-viernes no está en MEMORY.md', 'deploy-viernes 不在 MEMORY.md 中'),
+    p('index-missing-file', notes.find((x) => x.id === 'demo|vapor-ui|MEMORY.md')!, 'MEMORY.md enlaza a paleta-vieja.md, que no existe', 'MEMORY.md 链接到不存在的 paleta-vieja.md'),
+    p('index-too-long', notes.find((x) => x.id === 'demo|neon-api|MEMORY.md')!, 'MEMORY.md tiene 214 líneas (Claude solo lee 200)', 'MEMORY.md 有 214 行（Claude 只读取 200 行）'),
+    p('no-description', n('commits-en-espanol.md'), 'commits-en-espanol sin description', 'commits-en-espanol 缺少 description'),
+    p('no-type', n('notas-sueltas.md'), 'notas-sueltas sin tipo', 'notas-sueltas 缺少类型'),
+  ];
+  return { groups: DEMO_GROUPS, notes, problems };
+}
+
+const DEMO_TOUCH_FILES: Array<[TouchAction, string]> = [
+  ['read', demoPath('demo|neon-api', 'sin-orm.md')],
+  ['read', 'C:\\demo\\neon-api\\src\\db.ts'],
+  ['edit', 'C:\\demo\\neon-api\\src\\auth.ts'],
+  ['read', demoPath('demo|neon-api', 'auth-jwt.md')],
+  ['edit', demoPath('demo|vapor-ui', 'tokens-color.md')],
+  ['write', 'C:\\demo\\vapor-ui\\src\\Boton.tsx'],
+  ['read', demoPath('demo|~', 'CLAUDE.md')],
+];
+
+/** Toques inventados de los agentes de la demo, repartidos en los últimos minutos; cambian con el reloj. */
+export function demoTouches(agentIds: string[], now: number): Touch[] {
+  if (!agentIds.length) return [];
+  const step = Math.floor(now / 4000);
+  return Array.from({ length: 5 }, (_, i) => {
+    const k = step - i;
+    const [action, path] = DEMO_TOUCH_FILES[((k % DEMO_TOUCH_FILES.length) + DEMO_TOUCH_FILES.length) % DEMO_TOUCH_FILES.length];
+    return { agentId: agentIds[((k % agentIds.length) + agentIds.length) % agentIds.length], action, path, at: now - i * 50_000 };
+  }).reverse();
+}

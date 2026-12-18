@@ -9,6 +9,7 @@ import { renderSheet, type SheetData } from './ui/sheet.ts';
 import { Backlog, DialogueBox, pagesOf, type Line } from './ui/dialogue.ts';
 import { SlashMenu } from './ui/slash.ts';
 import { openForge, type ForgeWindow } from './ui/forge.ts';
+import { openBrain, type BrainWindow } from './ui/brain.ts';
 import { crossfade, setShown, staggerIn, swapIn } from './ui/motion.ts';
 import { BUILTIN_COMMANDS, type SlashCommand } from '../../shared/slash.ts';
 import { Menu, type MenuItem } from './ui/menu.ts';
@@ -116,6 +117,7 @@ export function startGame(): void {
   let sheetDef: AgentDef | undefined;
   let sheetData: SheetData | null = null;
   let forgeWin: ForgeWindow | undefined;
+  let brainWin: BrainWindow | undefined;
   let inputHandler: { submit: (v: string) => void; cancel: () => void } | undefined;
   let firstSnapshot = true;
   const lastStatus = new Map<string, AgentInfo['status']>();
@@ -410,7 +412,7 @@ export function startGame(): void {
     const a = curAgent();
     syncScreen(a);
     if (decisionFor === 'confirm') return;
-    const pending = !!a && a.status === 'waiting' && !dismissedWait.has(a.id) && !term && !forgeWin;
+    const pending = !!a && a.status === 'waiting' && !dismissedWait.has(a.id) && !term && !forgeWin && !brainWin;
     if (!pending || (a.ptyId && !screenReady)) {
       if (decision && !pending) {
         decision.close();
@@ -607,6 +609,7 @@ export function startGame(): void {
           // campo no se ve), las terminales que ATALAYA ya abrió siguen a mano desde aquí.
           ...((!a || a.demo) && s?.pty.terminals.length ? [item('TERMINALES', '终端', 'Terminales que ATALAYA ya abrió (por ejemplo, una sesión nueva que aún arranca).', () => enter('terms'), { hintZh: 'ATALAYA 已打开的终端（例如仍在启动的新会话）。' })] : []),
           item('AGENTES', '智能体', 'Los agentes que tienes definidos (revisor, especialista…): ver su ficha, invocarlos o crear uno.', () => enter('roster')),
+          item('CEREBRO', '脑', 'La memoria de Claude Code en 3D: notas, proyectos y lo que tocan los agentes.', () => openBrainWin()),
           item('NUEVA SESIÓN', '新建', 'Abre Claude Code en una carpeta, o retoma una conversación anterior.', () => enter('launch')),
           item('AJUSTES', '设置', 'Sonido, tema claro/oscuro, avance automático y registro.', () => enter('system')),
           ...(a ? [item('ACCIONES DEL AGENTE', a.status === 'waiting' ? '!' : '操作', a.status === 'waiting' ? `${nameOf(a)} espera tu decisión: ver la pregunta y elegir.` : `Terminal, asumir o apagar a ${nameOf(a)}.`, () => (a.status === 'waiting' ? reopenWait(a) : enter('agent')), { alert: a.status === 'waiting', hintZh: a.status === 'waiting' ? `${nameOf(a)} 正在等待你的决定：查看问题并选择。` : `终端、接管或关闭 ${nameOf(a)}。` })] : []),
@@ -914,6 +917,20 @@ export function startGame(): void {
     } catch (e) {
       fail(e);
     }
+  }
+
+  /** Ventana CEREBRO: la memoria de Claude Code en 3D. */
+  function openBrainWin(): void {
+    if (brainWin || forgeWin || term || decision?.isOpen) return;
+    setActions(false);
+    sfx.ok();
+    brainWin = openBrain({
+      snapshot: () => store.snapshot,
+      onClose: () => {
+        brainWin = undefined;
+        syncDecision();
+      },
+    });
   }
 
   /** Formulario de CREAR AGENTE (ventana modal). `file`: un .md ya elegido para importar. */
@@ -1287,6 +1304,7 @@ export function startGame(): void {
     }
     if (mode === 'root' || mode === 'move' || mode === 'talk' || mode === 'agent' || mode === 'terms') menu.refresh(items());
     fab.classList.toggle('alert', agentsHere().some((x) => x.status === 'waiting'));
+    brainWin?.refresh();
     syncDecision();
   }
 
@@ -1484,6 +1502,7 @@ export function startGame(): void {
     openForgeForm(f);
   });
   $('navLog').addEventListener('click', () => backlog.toggle());
+  $('navBrain').addEventListener('click', () => openBrainWin());
   $('navTheme').addEventListener('click', cycleTheme);
   $('navZh').addEventListener('click', () => toggle('zh'));
   $('navEs').addEventListener('click', () => toggle('es'));
@@ -1509,7 +1528,7 @@ export function startGame(): void {
   // captura y se registra antes que el de la terminal: con la terminal abierta no hace nada y es ella quien se cierra.
   document.addEventListener('keydown', (e) => {
     if (!e.altKey || e.ctrlKey || e.metaKey || (e.key.toLowerCase() !== 'q' && e.code !== 'KeyQ')) return;
-    if (term || forgeWin || decision?.isOpen) return;
+    if (term || forgeWin || brainWin || decision?.isOpen) return;
     e.preventDefault();
     sfx.ok();
     openTerm();
@@ -1551,7 +1570,7 @@ export function startGame(): void {
   });
 
   document.addEventListener('keydown', (e) => {
-    if (term || forgeWin || decision?.isOpen || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (term || forgeWin || brainWin || decision?.isOpen || e.ctrlKey || e.metaKey || e.altKey) return;
     const tag = (e.target as HTMLElement | null)?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;
     // Con una fila o un botón enfocado, Enter y Espacio ya los atiende el propio botón: si también los tratáramos aquí,
@@ -1593,6 +1612,10 @@ export function startGame(): void {
       case 'l':
       case 'L':
         backlog.toggle();
+        break;
+      case 'b':
+      case 'B':
+        openBrainWin();
         break;
       // Tab se deja al navegador (así se llega a todos los botones con teclado); A salta al siguiente agente.
       case 'a':

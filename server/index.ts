@@ -7,6 +7,7 @@ import { createApp } from './http.ts';
 import { log } from './log.ts';
 import { loadNodePty, PtyManager } from './pty.ts';
 import { VERSION, World } from './world.ts';
+import { TouchFeed } from './claude/touches.ts';
 
 const config = loadConfig();
 const claudeBin = findClaude(config.claudeBin);
@@ -21,7 +22,8 @@ const ptys = new PtyManager({
   onChange: () => world.poll(),
 });
 const world = new World({ config, ptys, demo });
-const server = createServer(createApp({ config, world, ptys, demo }));
+const touches = new TouchFeed({ world, accounts: config.accounts });
+const server = createServer(createApp({ config, world, ptys, demo, touches }));
 
 server.on('error', (err: NodeJS.ErrnoException) => {
   if (err.code === 'EADDRINUSE') log.error(`el puerto ${config.port} ya está en uso. Cierra la otra instancia o usa ATALAYA_PORT=<otro>.`);
@@ -31,6 +33,7 @@ server.on('error', (err: NodeJS.ErrnoException) => {
 
 server.listen(config.port, config.host, () => {
   world.start();
+  touches.start();
   demo?.start();
   const url = `http://${config.host === '0.0.0.0' ? 'localhost' : config.host}:${config.port}`;
   console.log('');
@@ -47,6 +50,7 @@ server.listen(config.port, config.host, () => {
 
 const shutdown = () => {
   world.stop();
+  touches.stop();
   demo?.stop();
   ptys.dispose();
   server.close();
