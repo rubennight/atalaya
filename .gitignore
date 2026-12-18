@@ -32,3 +32,6 @@ CLAUDE.md
 
 # Carpeta de proyectos por defecto del contenedor (docker-compose.yml)
 workspace/
+
+# Paquetes de la extensión de VS Code (npm run vsix)
+*.vsix
