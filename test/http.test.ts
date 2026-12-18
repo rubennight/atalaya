@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { hostAllowed, inTrustedNets, isLoopbackAddress, resolveStatic, safeJoin } from '../server/http.ts';
+import { CSP, hostAllowed, inTrustedNets, isLoopbackAddress, resolveStatic, safeJoin } from '../server/http.ts';
 import { launchPlan } from '../server/claude/bin.ts';
 import { looksLikeClaude } from '../server/kill.ts';
 
@@ -69,4 +69,9 @@ test('launchPlan pasa por cmd.exe para los shims .cmd de Windows', () => {
 test('looksLikeClaude acepta claude/node y rechaza el resto', () => {
   for (const ok of ['claude', 'claude.exe', 'node.exe', 'node', '/usr/bin/node']) assert.ok(looksLikeClaude(ok), ok);
   for (const no of ['', 'chrome.exe', 'explorer.exe', 'nodemon']) assert.ok(!looksLikeClaude(no), no);
+});
+
+test('CSP: solo un webview de VS Code puede incrustar ATALAYA', () => {
+  assert.match(CSP, /frame-ancestors vscode-webview:(;|$)/);
+  assert.doesNotMatch(CSP, /frame-ancestors[^;]*(\*|https?:)/);
 });

@@ -48,7 +48,11 @@ server.listen(config.port, config.host, () => {
   console.log('');
 });
 
+let stopping = false;
 const shutdown = () => {
+  // Puede llegar varias veces (señal + fin de stdin): solo se apaga una.
+  if (stopping) return;
+  stopping = true;
   world.stop();
   touches.stop();
   demo?.stop();
@@ -58,3 +62,11 @@ const shutdown = () => {
 };
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
+
+// La extensión de VS Code lanza el servidor con stdin en una tubería. Si VS Code se cierra (incluso de golpe, sin
+// `deactivate`), la tubería se cierra y el servidor se apaga con sus terminales: así no quedan agentes huérfanos.
+if (process.env.ATALAYA_EXIT_ON_STDIN_CLOSE === '1') {
+  process.stdin.on('end', shutdown);
+  process.stdin.on('close', shutdown);
+  process.stdin.resume();
+}
